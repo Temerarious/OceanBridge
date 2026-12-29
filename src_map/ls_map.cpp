@@ -1,5 +1,5 @@
 // Los Santos on the pause map and the minimap: asks the game for more rows of map squares than its own 13 north (map_grid.hpp).
-// Beside it lies ls_map.ini with one line, rows_north=17. Without that line it does nothing.
+// Beside it lies ls_map.ini with one line, rows_north=16. Without that line it does nothing.
 #include "vise.hpp"
 #include "map_grid.hpp"
 
