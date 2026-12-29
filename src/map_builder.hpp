@@ -1,0 +1,101 @@
+#pragma once
+
+#include "bridge_math.hpp"
+#include "boundary_patch.hpp"
+#include "loader_bridge.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace obridge {
+
+struct PropPreset {
+    const char* name;
+    uint64_t visual_hash64;
+    uint64_t collision_hash64; // 0 if visual itself is fragment or no separate collision
+};
+
+struct PlacedProp {
+    std::string name;
+    uint64_t visual_hash64 = 0;
+    uint64_t collision_hash64 = 0;
+    Vec3f pos{};
+    Vec3f rot_deg{};
+    double stream_radius = 0.0;  // 0 = the builder's own distance
+    double low = 0.0;            // its lowest point: the game makes it with that point at the height asked for
+    bool solid = true;           // false: seen, never touched (distant land)
+    bool plant = false;          // a tree, bush or grass: never the ground a warped player waits for
+    // Runtime handles (not persisted)
+    EntityHandle vis_handle{};
+    EntityHandle col_handle{};
+    bool spawned = false;
+    bool held = false;             // its model was requested and not yet given back to the game
+    unsigned long long asked = 0;  // when the game was asked to make it, 0: not on its way
+};
+
+struct AddonManifest {
+    bool has_bridge = false;
+    BridgeSpec bridge{};
+    bool replaces_hub = false;   // real land lies where the arrival plaza would be
+    std::vector<PlacedProp> props;
+};
+
+// Pure JSON serialization/deserialization (unit-tested offline without game)
+std::string serialize_addon_json(const AddonManifest& manifest);
+bool parse_addon_json(const std::string& json, AddonManifest& out);
+
+class MapBuilder {
+public:
+    void init(LogFn log, const std::wstring& addon_dir);
+    void shutdown();
+
+    bool load_addon(const std::wstring& path, BridgeSpec& io_bridge_spec);
+    int load_all_addons(BridgeSpec& io_bridge_spec);
+    bool save_addon(const std::wstring& path, const BridgeSpec& bridge_spec) const;
+
+    void toggle_editor();
+    bool editor_active() const { return editor_active_; }
+
+    // Programmatic & interactive actions
+    int spawn_preset_ahead(int preset_idx = -1);
+    int spawn_prop_at(const std::string& name, uint64_t vis_hash, uint64_t col_hash, Vec3f pos, Vec3f rot_deg);
+    void nudge_selected(Vec3f delta);
+    void rotate_selected(Vec3f delta_deg);
+    void delete_selected();
+    void cycle_preset(int dir);
+    void cycle_selection(int dir);
+
+    void tick(const Vec3f& player_pos, BridgeSpec& io_bridge_spec, bool& out_bridge_dirty);
+
+    size_t prop_count() const { return props_.size(); }
+    size_t spawned_count() const;
+    void report_ground() const;  // logs what the game says about the ground at the middle of every solid piece that stands
+    bool replaces_hub() const { return replaces_hub_; }
+    // True once every solid piece whose middle is within `radius` of `pos` stands.
+    bool ground_ready(const Vec3f& pos, double radius) const;
+    int selected_index() const { return selected_idx_; }
+    const PropPreset& current_preset() const;
+    static const std::vector<PropPreset>& presets();
+
+private:
+    void apply_transform(PlacedProp& p);
+    void despawn_prop(PlacedProp& p);
+    void update_streaming(const Vec3f& player_pos);
+    void take_arrivals();
+    void handle_input(BridgeSpec& io_bridge_spec, bool& out_bridge_dirty);
+
+    LogFn log_ = nullptr;
+    std::wstring addon_dir_;
+    std::vector<PlacedProp> props_;
+    bool replaces_hub_ = false;
+    int selected_idx_ = -1;
+    int preset_idx_ = 0;
+    bool editor_active_ = false;
+    bool prev_vk_[256] = {};
+    unsigned long long next_report_ = 0;
+    double stream_radius_ = 700.0;
+    double despawn_radius_ = 950.0;
+};
+
+} // namespace obridge

@@ -1,0 +1,26 @@
+# built files
+/build/
+/dist/
+__pycache__/
+*.obj
+*.asi
+# nothing that comes from a game may ever be committed
+*.rpf
+*.ttpf
+*.zdr
+*.zdd
+*.zbn
+*.ztd
+*.ztyp
+*.zmt
+*.#*
+*.ydr
+*.ydd
+*.ytd
+*.ybn
+*.ymap
+*.ytyp
+*.dds
+*.npy
+*.npz
+*.glb
