@@ -331,6 +331,24 @@ class BuilderTests(unittest.TestCase):
             self.assertIsNotNone(ub.ROCK_INCLUDE_RE.search(name))
         self.assertIsNone(ub.ROCK_INCLUDE_RE.search("dt_storefront_sign_01"))
 
+    def test_depress_terrain_under_road_segments_clears_zfighting_only(self):
+        import numpy as np
+
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import depress_terrain_under_roads as dtr
+
+        z = np.full((32, 32), 10.2, dtype=np.float32)  # terrain poking +0.2 m above road!
+        kind = np.zeros((32, 32), dtype=np.uint8)
+        kind[16, 6:26] = 1
+        segs = np.array([[[6.0, 16.0, 10.0], [25.0, 16.0, 10.0]]], dtype=np.float32)
+
+        z_clr, stats = dtr.depress_terrain_under_road_segments(z, kind, x0=0, y0=0, segments=segs, clearance_m=0.25)
+        self.assertGreater(stats["depressed_px"], 0)
+        # Road centerline depressed cleanly below 10.0 m (-0.25 m)
+        self.assertAlmostEqual(float(z_clr[16, 15]), 9.75, places=2)
+        # Off-road terrain far from road untouched
+        self.assertAlmostEqual(float(z_clr[2, 15]), 10.2, places=2)
+
 
 if __name__ == "__main__":
     unittest.main()

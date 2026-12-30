@@ -119,7 +119,7 @@ def build_maps(match_path: str):
             dif_to_info[int(t["dif"][0])] = (
                 kind_bump[k],
                 KIND_BUMPINESS[k],
-                matte_spec if k in ("asphalt", "soil", "gravel") else None,
+                matte_spec if k in ("asphalt", "soil", "gravel", "concrete", "slabs") else None,
             )
     return dif_to_info, kind_bump
 

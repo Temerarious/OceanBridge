@@ -234,4 +234,60 @@ std::vector<LiveScriptThreadInfo> boundary_enumerate_live_threads() {
     return out;
 }
 
+bool boundary_dump_path_region(LogFn log) {
+    if (!log) return false;
+    uint8_t* base = find_game_base();
+    if (!base) return false;
+    constexpr uintptr_t kPathFindRva = 0x0A9E88C0;
+    uintptr_t pf = 0;
+    if (!rd(reinterpret_cast<uintptr_t>(base + kPathFindRva), &pf, sizeof(pf)) || pf < 0x10000) return false;
+
+    for (uint32_t idx = 0; idx < 4800; ++idx) {
+        uintptr_t reg = 0;
+        if (!rd(pf + 0xC30 + static_cast<uintptr_t>(idx) * 8, &reg, sizeof(reg)) || reg < 0x10000) continue;
+        uint16_t n_nodes = 0, n_aux = 0;
+        if (!rd(reg + 0x08, &n_nodes, 2) || !rd(reg + 0x48, &n_aux, 2)) continue;
+        if (n_nodes < 2) continue;
+        uint32_t slot_val = 0;
+        rd(pf + 0x12B548 + static_cast<uintptr_t>(idx) * 4, &slot_val, 4);
+        uint8_t hdr[0x70] = {};
+        rd(reg, hdr, sizeof(hdr));
+        log("path-probe: regionIdx=%u ptr=0x%llX nodes=%u aux=%u slot=0x%08X",
+            idx, static_cast<unsigned long long>(reg), n_nodes, n_aux, slot_val);
+        for (int off = 0; off < 0x70; off += 16) {
+            log("path-probe: reg+%02X: %02X %02X %02X %02X %02X %02X %02X %02X | %02X %02X %02X %02X %02X %02X %02X %02X",
+                off, hdr[off], hdr[off+1], hdr[off+2], hdr[off+3], hdr[off+4], hdr[off+5], hdr[off+6], hdr[off+7],
+                hdr[off+8], hdr[off+9], hdr[off+10], hdr[off+11], hdr[off+12], hdr[off+13], hdr[off+14], hdr[off+15]);
+        }
+        uintptr_t nodes_ptr = 0, links_ptr = 0;
+        rd(reg + 0x00, &nodes_ptr, 8);
+        rd(reg + 0x10, &links_ptr, 8);
+        for (int i = 0; i < 2 && nodes_ptr >= 0x10000; ++i) {
+            uint8_t nb[0x34] = {};
+            if (rd(nodes_ptr + static_cast<uintptr_t>(i) * 0x34, nb, sizeof(nb))) {
+                float px, py, pz;
+                std::memcpy(&px, nb, 4); std::memcpy(&py, nb + 4, 4); std::memcpy(&pz, nb + 8, 4);
+                log("path-probe: node[%d] pos=(%.1f,%.1f,%.1f) +0C=%08X +14=%04X +20=%08X +24=%04X +26=%04X +2B=%02X%02X%02X%02X +30=%08X",
+                    i, px, py, pz,
+                    *reinterpret_cast<uint32_t*>(nb + 0x0C), *reinterpret_cast<uint16_t*>(nb + 0x14),
+                    *reinterpret_cast<uint32_t*>(nb + 0x20), *reinterpret_cast<uint16_t*>(nb + 0x24),
+                    *reinterpret_cast<uint16_t*>(nb + 0x26), nb[0x2B], nb[0x2C], nb[0x2D], nb[0x2E],
+                    *reinterpret_cast<uint32_t*>(nb + 0x30));
+            }
+        }
+        for (int i = 0; i < 2 && links_ptr >= 0x10000; ++i) {
+            uint8_t lb[0x20] = {};
+            if (rd(links_ptr + static_cast<uintptr_t>(i) * 0x20, lb, sizeof(lb))) {
+                log("path-probe: link[%d] %02X%02X%02X%02X %02X%02X%02X%02X %02X%02X%02X%02X %02X%02X%02X%02X | %02X%02X%02X%02X %02X%02X%02X%02X %02X%02X%02X%02X %02X%02X%02X%02X",
+                    i, lb[0], lb[1], lb[2], lb[3], lb[4], lb[5], lb[6], lb[7],
+                    lb[8], lb[9], lb[10], lb[11], lb[12], lb[13], lb[14], lb[15],
+                    lb[16], lb[17], lb[18], lb[19], lb[20], lb[21], lb[22], lb[23],
+                    lb[24], lb[25], lb[26], lb[27], lb[28], lb[29], lb[30], lb[31]);
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
 } // namespace obridge

@@ -383,6 +383,8 @@ void shutdown_mod() {
 void tick_mod() {
     if (g_stopping.load(std::memory_order_acquire)) return;
     if (!boundary_patch_active()) boundary_patch_apply(logf, g_bound_cfg);
+    static bool g_path_probed = false;
+    if (!g_path_probed) g_path_probed = boundary_dump_path_region(logf);
 
     g_streamer.tick();
 

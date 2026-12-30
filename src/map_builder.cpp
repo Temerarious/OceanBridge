@@ -649,8 +649,11 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
             if (p.spawned && d > reach + std::min(despawn_radius_ - stream_radius_, reach * 0.12)) despawn_prop(p);
             else if (!p.spawned && !p.asked && d > reach) give_back(p);  // left before it was made
             else if (!p.spawned && !p.asked) {
-                // Buildings and terrain always take priority over decorative plants.
-                const double prio = (d / reach) + (p.plant ? 0.35 : 0.0);
+                // Buildings and terrain take priority over distant plants, while very close
+                // roadside/median grass (<22 m) stays responsive even at highway speeds.
+                const double prio = p.plant
+                    ? (d < 22.0 ? (d / reach) * 0.5 + 0.12 : (d / reach) + 0.35)
+                    : (d / reach);
                 wanted.emplace_back(prio, &p);
             }
         }
@@ -665,9 +668,10 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
     static size_t most_objects = 0;
     if (!most_objects) {
         const uint32_t places = native_script_object_places();
-        // Keep safe headroom below the base title's 4000-slot script object pool so dense
-        // downtown districts never hit the engine's pool-overflow assertion (0x80000003).
-        most_objects = places >= 4000 ? 2200 : 330;
+        // Keep safe headroom below both the 4000-slot script object pool and the engine's
+        // internal spatial node pool (RVA 0x98CC210, which asserts at 0x03e42d40 above ~1050
+        // simultaneous dense downtown buildings + plants).
+        most_objects = places >= 4000 ? 900 : 330;
         if (log_) log_("map-builder: the game has %u places for script objects, using at most %zu", places, most_objects);
     }
     const size_t held = spawned_count() + static_cast<size_t>(on_their_way);
@@ -684,14 +688,14 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
         log_("map-builder: %zu pieces stand (%zu/%zu tiles), %zu are waited for:%s",
              spawned_count(), loaded_tile_count(), tiles_.size(), wanted.size(), text.c_str());
     }
-    if (room == 0 && !wanted.empty()) {  // full: the farthest pieces make way for nearer ones, a few at a time
-        for (int n = 0; n < 4; ++n) {
+    if (room == 0 && !wanted.empty()) {  // full: evict farthest pieces (distant plants first) to make room
+        for (int n = 0; n < 16; ++n) {
             PlacedProp* last = nullptr;
-            double most = wanted.front().first + 0.15;
+            double most = wanted.front().first + 0.10;
             auto consider = [&](std::vector<PlacedProp>& list) {
                 for (auto& p : list) {
                     if (!p.spawned) continue;
-                    const double share = std::hypot(p.pos.x - player_pos.x, p.pos.y - player_pos.y) / (p.stream_radius > 0 ? p.stream_radius : stream_radius_);
+                    const double share = std::hypot(p.pos.x - player_pos.x, p.pos.y - player_pos.y) / (p.stream_radius > 0 ? p.stream_radius : stream_radius_) + (p.plant ? 0.35 : 0.0);
                     if (share > most) most = share, last = &p;
                 }
             };

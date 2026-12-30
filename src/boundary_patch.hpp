@@ -36,7 +36,10 @@ void boundary_patch_restore(LogFn log);
 
 bool boundary_patch_active();
 
-// Reads live GTA VI 1.0.2.1 scrThread table at image+0x9DF7858 safely (SEH-guarded).
+// Reads live scrThread table at image+0x9DF7858 safely (SEH-guarded).
 std::vector<LiveScriptThreadInfo> boundary_enumerate_live_threads();
+
+// Read-only diagnostic: logs one loaded base-map CPathRegion header, nodes, and links.
+bool boundary_dump_path_region(LogFn log);
 
 } // namespace obridge
