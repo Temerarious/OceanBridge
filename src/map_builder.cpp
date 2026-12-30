@@ -210,6 +210,40 @@ bool parse_addon_json(const std::string& json, AddonManifest& out) {
     return true;
 }
 
+bool parse_lazy_tile_name(const std::wstring& filename, int& out_cx, int& out_cy) {
+    if (filename.size() < 8) return false;
+    std::wstring lower = filename;
+    for (auto& ch : lower) {
+        if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch - L'A' + L'a');
+    }
+    if (lower.rfind(L".json") != lower.size() - 5) return false;
+    const bool is_plants = lower.find(L"_plants_") != std::wstring::npos;
+    const bool is_tile = lower.rfind(L"tile_", 0) == 0;
+    if (!is_plants && !is_tile) return false;
+
+    const std::wstring stem = lower.substr(0, lower.size() - 5);
+    const size_t u2 = stem.rfind(L'_');
+    if (u2 == std::wstring::npos || u2 == 0) return false;
+    const size_t u1 = stem.rfind(L'_', u2 - 1);
+    if (u1 == std::wstring::npos) return false;
+
+    const std::wstring sx = stem.substr(u1 + 1, u2 - u1 - 1);
+    const std::wstring sy = stem.substr(u2 + 1);
+    if (sx.empty() || sy.empty()) return false;
+
+    wchar_t* ex = nullptr;
+    wchar_t* ey = nullptr;
+    const long vx = std::wcstol(sx.c_str(), &ex, 10);
+    const long vy = std::wcstol(sy.c_str(), &ey, 10);
+    if (ex != sx.c_str() + sx.size() || ey != sy.c_str() + sy.size()) return false;
+
+    int cx = static_cast<int>(vx);
+    if (is_plants && cx > 0 && sx[0] != L'-') cx = -cx;
+    out_cx = cx;
+    out_cy = static_cast<int>(vy);
+    return true;
+}
+
 void MapBuilder::init(LogFn log, const std::wstring& addon_dir) {
     log_ = log;
     addon_dir_ = addon_dir;
@@ -220,6 +254,12 @@ void MapBuilder::init(LogFn log, const std::wstring& addon_dir) {
 void MapBuilder::shutdown() {
     for (auto& p : props_) despawn_prop(p);
     props_.clear();
+    for (auto& t : tiles_) {
+        for (auto& p : t.props) despawn_prop(p);
+        t.props.clear();
+        t.loaded = false;
+    }
+    tiles_.clear();
     selected_idx_ = -1;
 }
 
@@ -245,9 +285,39 @@ bool MapBuilder::load_addon(const std::wstring& path, BridgeSpec& io_bridge_spec
     return true;
 }
 
+void MapBuilder::scan_tile_dir(const std::wstring& dir, bool lazy_only) {
+    WIN32_FIND_DATAW fd{};
+    const std::wstring pattern = dir + L"\\*.json";
+    HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        const std::wstring fname(fd.cFileName);
+        int cx = 0, cy = 0;
+        if (!parse_lazy_tile_name(fname, cx, cy)) {
+            if (lazy_only) continue;
+            continue;
+        }
+        LazyTile t{};
+        t.path = dir + L"\\" + fname;
+        t.cx = cx;
+        t.cy = cy;
+        t.center_x = (static_cast<double>(cx) + 0.5) * kTileCellSize;
+        t.center_y = (static_cast<double>(cy) + 0.5) * kTileCellSize;
+        tiles_.push_back(std::move(t));
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
 int MapBuilder::load_all_addons(BridgeSpec& io_bridge_spec) {
     for (auto& p : props_) despawn_prop(p);
     props_.clear();
+    for (auto& t : tiles_) {
+        for (auto& p : t.props) despawn_prop(p);
+        t.props.clear();
+        t.loaded = false;
+    }
+    tiles_.clear();
     selected_idx_ = -1;
     replaces_hub_ = false;
 
@@ -255,27 +325,42 @@ int MapBuilder::load_all_addons(BridgeSpec& io_bridge_spec) {
     WIN32_FIND_DATAW fd{};
     const std::wstring pattern = addon_dir_ + L"\\*.json";
     HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    do {
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        const std::wstring fname(fd.cFileName);
-        if (fname == L"properties.json") continue;
-        std::ifstream in(addon_dir_ + L"\\" + fname);
-        if (!in) continue;
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        AddonManifest m{};
-        if (!parse_addon_json(ss.str(), m)) continue;
-        if (m.has_bridge) io_bridge_spec = m.bridge;
-        replaces_hub_ = replaces_hub_ || m.replaces_hub;
-        for (auto& p : m.props) props_.push_back(std::move(p));
-        ++files_loaded;
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            const std::wstring fname(fd.cFileName);
+            if (fname == L"properties.json") continue;
+            int cx = 0, cy = 0;
+            if (parse_lazy_tile_name(fname, cx, cy)) {
+                LazyTile t{};
+                t.path = addon_dir_ + L"\\" + fname;
+                t.cx = cx;
+                t.cy = cy;
+                t.center_x = (static_cast<double>(cx) + 0.5) * kTileCellSize;
+                t.center_y = (static_cast<double>(cy) + 0.5) * kTileCellSize;
+                tiles_.push_back(std::move(t));
+                continue;
+            }
+            std::ifstream in(addon_dir_ + L"\\" + fname);
+            if (!in) continue;
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            AddonManifest m{};
+            if (!parse_addon_json(ss.str(), m)) continue;
+            if (m.has_bridge) io_bridge_spec = m.bridge;
+            replaces_hub_ = replaces_hub_ || m.replaces_hub;
+            for (auto& p : m.props) props_.push_back(std::move(p));
+            ++files_loaded;
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+
+    scan_tile_dir(addon_dir_ + L"\\plants", true);
 
     selected_idx_ = props_.empty() ? -1 : 0;
     if (log_) {
-        log_("map-builder: loaded %d addon manifest(s) (%zu total streamed props)", files_loaded, props_.size());
+        log_("map-builder: loaded %d addon manifest(s) (%zu props) + indexed %zu distance-streamed tile(s)",
+             files_loaded, props_.size(), tiles_.size());
     }
     return files_loaded;
 }
@@ -426,10 +511,47 @@ void MapBuilder::delete_selected() {
     if (log_) log_("map-builder: deleted prop (remaining=%zu)", props_.size());
 }
 
+size_t MapBuilder::loaded_tile_count() const {
+    size_t n = 0;
+    for (const auto& t : tiles_) n += t.loaded ? 1 : 0;
+    return n;
+}
+
 size_t MapBuilder::spawned_count() const {
     size_t n = 0;
     for (const auto& p : props_) n += p.spawned;
+    for (const auto& t : tiles_) {
+        if (!t.loaded) continue;
+        for (const auto& p : t.props) n += p.spawned;
+    }
     return n;
+}
+
+void MapBuilder::update_lazy_tiles(const Vec3f& player_pos) {
+    if (tiles_.empty()) return;
+    int loaded_now = 0;
+    for (auto& t : tiles_) {
+        const double d = std::hypot(t.center_x - player_pos.x, t.center_y - player_pos.y);
+        if (!t.loaded && d <= tile_load_radius_) {
+            if (loaded_now >= 2) continue;  // load at most 2 tile files per tick to prevent hitches
+            std::ifstream in(t.path);
+            if (in) {
+                std::ostringstream ss;
+                ss << in.rdbuf();
+                AddonManifest m{};
+                if (parse_addon_json(ss.str(), m)) {
+                    t.props = std::move(m.props);
+                }
+            }
+            t.loaded = true;
+            ++loaded_now;
+        } else if (t.loaded && d > tile_unload_radius_) {
+            for (auto& p : t.props) despawn_prop(p);
+            t.props.clear();
+            t.props.shrink_to_fit();
+            t.loaded = false;
+        }
+    }
 }
 
 void MapBuilder::report_ground() const {
@@ -454,51 +576,80 @@ bool MapBuilder::ground_ready(const Vec3f& pos, double radius) const {
 // Pieces that were asked for: is it there by now? Then it goes to its exact spot and stays there.
 void MapBuilder::take_arrivals() {
     constexpr float kD2R = static_cast<float>(kPi / 180.0);
-    for (auto& p : props_) {
-        if (!p.asked) continue;
-        const EntityHandle h = native_find_object(p.visual_hash64, p.pos, 400.0f);
-        bool taken = false;
-        if (h.valid())
-            for (const auto& q : props_) taken = taken || (q.vis_handle.lo == h.lo && q.vis_handle.hi == h.hi);
-        if (h.valid() && !taken) {
-            const Vec3f was = native_get_entity_coords(h);
-            native_freeze_entity_position(h, true);
-            // Moving a piece whose body the game has not made yet can crash it; one that came right is left alone.
-            const bool turned = p.rot_deg.x != 0.0f || p.rot_deg.y != 0.0f || p.rot_deg.z != 0.0f;
-            const bool moved = std::fabs(was.x - p.pos.x) + std::fabs(was.y - p.pos.y) + std::fabs(was.z - p.pos.z) > 0.004f;
-            if (turned) native_set_entity_rotation_rad(h, {p.rot_deg.x * kD2R, p.rot_deg.y * kD2R, p.rot_deg.z * kD2R});
-            if (moved || turned) native_place_entity(h, p.pos);
-            native_set_entity_collision(h, p.solid, p.solid);
-            native_set_entity_lod_dist(h, static_cast<int>(p.stream_radius > 1000.0 ? p.stream_radius * 1.2 : 1200.0));
-            const Vec3f is = native_get_entity_coords(h);
-            p.vis_handle = h;
-            p.spawned = true;
-            give_back(p);
-            if (log_)
-                log_("map-builder: '%s' stands after %llu ms, came at z %.3f%s, set to (%.2f, %.2f, %.2f), wanted (%.2f, %.2f, %.2f)", p.name.c_str(),
-                     static_cast<unsigned long long>(GetTickCount64() - p.asked), was.z, moved ? " (moved)" : "", is.x, is.y, is.z, p.pos.x, p.pos.y, p.pos.z);
-            p.asked = 0;
-        } else if (GetTickCount64() - p.asked > 60000) {
-            if (log_) log_("map-builder: '%s' did not come in 60 s, asked again", p.name.c_str());
-            p.asked = 0;
+    auto handle_list = [&](std::vector<PlacedProp>& list) {
+        for (auto& p : list) {
+            if (!p.asked) continue;
+            const EntityHandle h = native_find_object(p.visual_hash64, p.pos, 400.0f);
+            bool taken = false;
+            if (h.valid()) {
+                for (const auto& q : props_) taken = taken || (q.vis_handle.lo == h.lo && q.vis_handle.hi == h.hi);
+                if (!taken) {
+                    for (const auto& t : tiles_) {
+                        if (!t.loaded) continue;
+                        for (const auto& q : t.props) {
+                            if (q.vis_handle.lo == h.lo && q.vis_handle.hi == h.hi) {
+                                taken = true;
+                                break;
+                            }
+                        }
+                        if (taken) break;
+                    }
+                }
+            }
+            if (h.valid() && !taken) {
+                const Vec3f was = native_get_entity_coords(h);
+                native_freeze_entity_position(h, true);
+                // Moving a piece whose body the game has not made yet can crash it; one that came right is left alone.
+                const bool turned = p.rot_deg.x != 0.0f || p.rot_deg.y != 0.0f || p.rot_deg.z != 0.0f;
+                const bool moved = std::fabs(was.x - p.pos.x) + std::fabs(was.y - p.pos.y) + std::fabs(was.z - p.pos.z) > 0.004f;
+                if (turned) native_set_entity_rotation_rad(h, {p.rot_deg.x * kD2R, p.rot_deg.y * kD2R, p.rot_deg.z * kD2R});
+                if (moved || turned) native_place_entity(h, p.pos);
+                native_set_entity_collision(h, p.solid, p.solid);
+                native_set_entity_lod_dist(h, static_cast<int>(p.stream_radius > 1000.0 ? p.stream_radius * 1.2 : 1200.0));
+                const Vec3f is = native_get_entity_coords(h);
+                p.vis_handle = h;
+                p.spawned = true;
+                give_back(p);
+                if (log_ && !p.plant)
+                    log_("map-builder: '%s' stands after %llu ms, came at z %.3f%s, set to (%.2f, %.2f, %.2f), wanted (%.2f, %.2f, %.2f)", p.name.c_str(),
+                         static_cast<unsigned long long>(GetTickCount64() - p.asked), was.z, moved ? " (moved)" : "", is.x, is.y, is.z, p.pos.x, p.pos.y, p.pos.z);
+                p.asked = 0;
+            } else if (GetTickCount64() - p.asked > 60000) {
+                if (log_ && !p.plant) log_("map-builder: '%s' did not come in 60 s, asked again", p.name.c_str());
+                p.asked = 0;
+            }
         }
+    };
+    handle_list(props_);
+    for (auto& t : tiles_) {
+        if (t.loaded) handle_list(t.props);
     }
 }
 
 void MapBuilder::update_streaming(const Vec3f& player_pos) {
+    update_lazy_tiles(player_pos);
     take_arrivals();
     int spawned_this_tick = 0;
     int on_their_way = 0;
     for (const auto& p : props_) on_their_way += p.asked != 0;
+    for (const auto& t : tiles_) {
+        if (!t.loaded) continue;
+        for (const auto& p : t.props) on_their_way += p.asked != 0;
+    }
     // Nearest first, so that the ground under the player comes before the skyline.
-    std::vector<std::pair<double, size_t>> wanted;
-    for (size_t i = 0; i < props_.size(); ++i) {
-        auto& p = props_[i];
-        const double reach = p.stream_radius > 0 ? p.stream_radius : stream_radius_;
-        const double d = std::hypot(p.pos.x - player_pos.x, p.pos.y - player_pos.y);
-        if (p.spawned && d > reach + std::min(despawn_radius_ - stream_radius_, reach * 0.12)) despawn_prop(p);
-        else if (!p.spawned && !p.asked && d > reach) give_back(p);  // left before it was made
-        else if (!p.spawned && !p.asked) wanted.emplace_back(d / reach, i);  // near land and buildings before the skyline
+    std::vector<std::pair<double, PlacedProp*>> wanted;
+    auto scan_list = [&](std::vector<PlacedProp>& list) {
+        for (auto& p : list) {
+            const double reach = p.stream_radius > 0 ? p.stream_radius : stream_radius_;
+            const double d = std::hypot(p.pos.x - player_pos.x, p.pos.y - player_pos.y);
+            if (p.spawned && d > reach + std::min(despawn_radius_ - stream_radius_, reach * 0.12)) despawn_prop(p);
+            else if (!p.spawned && !p.asked && d > reach) give_back(p);  // left before it was made
+            else if (!p.spawned && !p.asked) wanted.emplace_back(d / reach, &p);  // near land and buildings before the skyline
+        }
+    };
+    scan_list(props_);
+    for (auto& t : tiles_) {
+        if (t.loaded) scan_list(t.props);
     }
     std::sort(wanted.begin(), wanted.end());
     // The game holds about 380 objects of ours at once, the bridge among them.
@@ -517,19 +668,26 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
         next_report_ = GetTickCount64() + 5000;
         std::string text;
         for (size_t i = 0; i < wanted.size() && i < 6; ++i) {
-            const auto& p = props_[wanted[i].second];
+            const auto& p = *wanted[i].second;
             text += " " + p.name + (native_has_model_loaded(p.visual_hash64) ? "(loaded, not made)" : "(not loaded)");
         }
-        log_("map-builder: %zu pieces stand, %zu are waited for:%s", spawned_count(), wanted.size(), text.c_str());
+        log_("map-builder: %zu pieces stand (%zu/%zu tiles), %zu are waited for:%s",
+             spawned_count(), loaded_tile_count(), tiles_.size(), wanted.size(), text.c_str());
     }
     if (room == 0 && !wanted.empty()) {  // full: the farthest pieces make way for nearer ones, a few at a time
         for (int n = 0; n < 4; ++n) {
             PlacedProp* last = nullptr;
             double most = wanted.front().first + 0.15;
-            for (auto& p : props_) {
-                if (!p.spawned) continue;
-                const double share = std::hypot(p.pos.x - player_pos.x, p.pos.y - player_pos.y) / (p.stream_radius > 0 ? p.stream_radius : stream_radius_);
-                if (share > most) most = share, last = &p;
+            auto consider = [&](std::vector<PlacedProp>& list) {
+                for (auto& p : list) {
+                    if (!p.spawned) continue;
+                    const double share = std::hypot(p.pos.x - player_pos.x, p.pos.y - player_pos.y) / (p.stream_radius > 0 ? p.stream_radius : stream_radius_);
+                    if (share > most) most = share, last = &p;
+                }
+            };
+            consider(props_);
+            for (auto& t : tiles_) {
+                if (t.loaded) consider(t.props);
             }
             if (!last) break;
             despawn_prop(*last);
@@ -538,7 +696,7 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
     if (wanted.size() > room) wanted.resize(room);
     if (wanted.size() > 12) wanted.resize(12);  // never more requests at once than the streamer can work through
     for (const auto& w : wanted) {
-        auto& p = props_[w.second];
+        auto& p = *w.second;
         const int lod = static_cast<int>(p.stream_radius > 1000.0 ? p.stream_radius * 1.2 : 1200.0);
         {
             p.held = true;

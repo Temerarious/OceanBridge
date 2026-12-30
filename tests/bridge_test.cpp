@@ -89,6 +89,16 @@ int main(int argc, char** argv) {
         CHECK(back.props[1].stream_radius == 0.0 && back.props[1].solid, "Other props must stay solid at the usual distance");
         CHECK(obridge::parse_addon_json("{\"format\": \"gta6-ocean-bridge-addon-v1\", \"props\": [{\"name\": \"a\", \"visual_hash64\": \"0x5\"}]}", back) && !back.replaces_hub && back.props[0].solid, "Older manifests must keep working");
     }
+
+    // Verify distance-streamed tile coordinate parsing
+    {
+        int cx = 0, cy = 0;
+        CHECK(obridge::parse_lazy_tile_name(L"20_ls_plants_36_49.json", cx, cy) && cx == -36 && cy == 49, "Unsigned plant tile X must map to western negative cell");
+        CHECK(obridge::parse_lazy_tile_name(L"20_ls_plants_-56_49.json", cx, cy) && cx == -56 && cy == 49, "Signed plant tile must preserve cell coordinates");
+        CHECK(obridge::parse_lazy_tile_name(L"tile_-27_52.json", cx, cy) && cx == -27 && cy == 52, "Generic tile_ filename must parse cleanly");
+        CHECK(!obridge::parse_lazy_tile_name(L"00_ls_land.json", cx, cy), "Standard addon manifests must not be treated as lazy tiles");
+        CHECK(!obridge::parse_lazy_tile_name(L"properties.json", cx, cy), "properties.json must not be treated as a lazy tile");
+    }
     std::printf("ALL BRIDGE CHECKS PASSED (length=%.0fm, clearance=%.1fm, max_grade=%.2f%%, decks=%zu, pylons=%zu)\n",
                 L, at_edge.z, max_grade * 100.0, decks.size(), pylons.size());
     return 0;

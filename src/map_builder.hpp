@@ -45,6 +45,21 @@ struct AddonManifest {
 std::string serialize_addon_json(const AddonManifest& manifest);
 bool parse_addon_json(const std::string& json, AddonManifest& out);
 
+// Spatial tile streaming (254m grid): parses tile filenames such as
+// "20_ls_plants_36_49.json" or "tile_-36_49.json" without loading their JSON at startup.
+constexpr double kTileCellSize = 254.0;
+bool parse_lazy_tile_name(const std::wstring& filename, int& out_cx, int& out_cy);
+
+struct LazyTile {
+    std::wstring path;
+    int cx = 0;
+    int cy = 0;
+    double center_x = 0.0;
+    double center_y = 0.0;
+    bool loaded = false;
+    std::vector<PlacedProp> props;
+};
+
 class MapBuilder {
 public:
     void init(LogFn log, const std::wstring& addon_dir);
@@ -69,6 +84,8 @@ public:
     void tick(const Vec3f& player_pos, BridgeSpec& io_bridge_spec, bool& out_bridge_dirty);
 
     size_t prop_count() const { return props_.size(); }
+    size_t lazy_tile_count() const { return tiles_.size(); }
+    size_t loaded_tile_count() const;
     size_t spawned_count() const;
     void report_ground() const;  // logs what the game says about the ground at the middle of every solid piece that stands
     bool replaces_hub() const { return replaces_hub_; }
@@ -81,6 +98,8 @@ public:
 private:
     void apply_transform(PlacedProp& p);
     void despawn_prop(PlacedProp& p);
+    void scan_tile_dir(const std::wstring& dir, bool lazy_only);
+    void update_lazy_tiles(const Vec3f& player_pos);
     void update_streaming(const Vec3f& player_pos);
     void take_arrivals();
     void handle_input(BridgeSpec& io_bridge_spec, bool& out_bridge_dirty);
@@ -88,6 +107,7 @@ private:
     LogFn log_ = nullptr;
     std::wstring addon_dir_;
     std::vector<PlacedProp> props_;
+    std::vector<LazyTile> tiles_;
     bool replaces_hub_ = false;
     int selected_idx_ = -1;
     int preset_idx_ = 0;
@@ -96,6 +116,8 @@ private:
     unsigned long long next_report_ = 0;
     double stream_radius_ = 700.0;
     double despawn_radius_ = 950.0;
+    double tile_load_radius_ = 450.0;
+    double tile_unload_radius_ = 650.0;
 };
 
 } // namespace obridge
