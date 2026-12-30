@@ -261,6 +261,28 @@ class BuilderTests(unittest.TestCase):
         # Paved concrete dock (row 28, col 14) must remain completely untouched at 4.0
         self.assertAlmostEqual(float(z_sm[28, 14]), 4.0, places=3)
 
+    def test_feather_terrain_weights_smooths_natural_and_keeps_roads_sharp(self):
+        import numpy as np
+
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import feather_terrain_gradients as ftg
+
+        # 24x24 weight map: left half grass (ch0=255), right half sand/mud (ch0=0, ch1=255)
+        w = np.zeros((24, 24, 4), dtype=np.uint8)
+        w[:, :12, 0] = 255
+        w[:, 12:, 1] = 255
+        w[..., 3] = 255
+        free = np.ones((24, 24), dtype=bool)
+        free[18:, :] = False  # bottom rows = paved road: must stay razor-sharp!
+
+        out = ftg.feather_terrain_weights(w, free, passes=5)
+        # Natural grass/mud boundary (row 8, col 11..12) must be smoothly blended (neither 0 nor 255)
+        self.assertGreater(int(out[8, 12, 0]), 20)
+        self.assertLess(int(out[8, 11, 0]), 235)
+        # Paved road edge (row 20, col 11..12) must stay razor-sharp
+        self.assertEqual(int(out[20, 11, 0]), 255)
+        self.assertEqual(int(out[20, 12, 0]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
