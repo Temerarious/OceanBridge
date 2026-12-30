@@ -141,9 +141,16 @@ def build_wall_upgrades(match_path: str, own_keys_path: str, own_bin_dir: str) -
     dif_to_name = {int(v[0]): k for k, v in ok.items() if isinstance(v, list) and v}
     m = json.load(open(match_path, encoding="utf-8"))
 
-    # Pick native high-res neutral-white plaster (base 148), concrete (base 133), and soil (base 42)
+    # Pick native high-res neutral-white PBR templates with non-flat bumps
     native_wall = {}
-    for want_kind, pref_base in (("plaster", "148"), ("concrete", "133"), ("soil", "42")):
+    for want_kind, pref_base in (
+        ("plaster", "148"),
+        ("concrete", "133"),
+        ("soil", "42"),
+        ("planks", "175"),
+        ("ribbed", "95"),
+        ("brick", "192"),
+    ):
         for t in m["table"]:
             if (not t.get("own") and t.get("kind") == want_kind
                     and t.get("tint") == [1.0, 1.0, 1.0]
@@ -170,7 +177,7 @@ def build_wall_upgrades(match_path: str, own_keys_path: str, own_bin_dir: str) -
         if not t.get("own"):
             continue
         kind = t.get("kind", "")
-        if kind not in ("plaster", "oldplaster", "concrete", "soil", "gravel"):
+        if kind not in ("plaster", "oldplaster", "concrete", "soil", "gravel", "planks", "siding", "ribbed", "brick"):
             continue
         dk = int(t["dif"][0])
         nm = dif_to_name.get(dk, "")
@@ -185,17 +192,26 @@ def build_wall_upgrades(match_path: str, own_keys_path: str, own_bin_dir: str) -
             continue
         if HEX_SHA1_RE.match(nm):
             # Embedded <=256px model textures: upgrade neutral tiled stucco/plaster (never colorful signage)
-            # and all <=256px concrete/soil/gravel surfaces.
+            # and all <=256px concrete/soil/gravel/planks/siding/ribbed/brick architectural surfaces.
             sat = (max(mean) - min(mean)) / max(max(mean), 1.0)
             metres = float(t.get("metres", 0.0))
             if kind in ("plaster", "oldplaster") and not (sat < 0.30 and metres >= 1.5):
+                continue
+            if kind in ("planks", "siding", "ribbed", "brick") and metres < 1.5:
                 continue
         else:
             if kind not in ("plaster", "oldplaster", "concrete"):
                 continue
             if WALL_EXCLUDE_RE.search(nm) or not WALL_INCLUDE_RE.search(nm):
                 continue
-        target_kind = "soil" if kind in ("soil", "gravel") else ("concrete" if kind == "concrete" else "plaster")
+        if kind in ("soil", "gravel"):
+            target_kind = "soil"
+        elif kind in ("planks", "siding"):
+            target_kind = "planks"
+        elif kind in ("ribbed", "brick", "concrete"):
+            target_kind = kind
+        else:
+            target_kind = "plaster"
         if target_kind not in native_wall:
             continue
         # Preserve original building/ground color via sRGB-to-linear tint (consts[40..42])
