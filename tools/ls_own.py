@@ -8,6 +8,7 @@ import io
 import hashlib
 import json
 import os
+import re
 import struct
 import sys
 import time
@@ -17,6 +18,22 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 FLAT, GLASSY = 147, 'glass'
+
+# Preserve native 1024px resolution for roads (painted street markings), mud/ground, and signage.
+HIGH_DETAIL_RE = re.compile(
+    r'road|asphalt|tarmac|highway|street|marking|crosswalk|curb|kerb|'
+    r'mud|dirt|earth|soil|gravel|sand|grass|terrain|ground|'
+    r'sign|billboard|logo|store|shop|bank|poster|banner',
+    re.IGNORECASE,
+)
+
+# Material kinds that retain their matched newer-title normal (bump) and micro-detail
+# maps underneath the original diffuse texture (keeping markings & signage intact).
+KEEP_BUMP_KINDS = {
+    'road', 'asphalt', 'tarmac', 'mud', 'dirt', 'earth', 'sand', 'gravel',
+    'grass', 'rock', 'concrete', 'brick', 'stone', 'wood', 'plaster',
+    'roof', 'tile', 'metal',
+}
 
 
 def start(work, folder, vise, pack, need, cuts):
@@ -49,6 +66,10 @@ def cutout(im, tpl):
 def convert(k, src, top=512):
     """one picture -> <key>.bin (ready for the pack) with its shape in the name"""
     from PIL import Image
+    if isinstance(src, str) and HIGH_DETAIL_RE.search(f'{k} {os.path.basename(src)}'):
+        top = max(top, 1024)
+    elif HIGH_DETAIL_RE.search(str(k)):
+        top = max(top, 1024)
     im = Image.open(src).convert('RGBA')
     w, h = side(im.width, top), side(im.height, top)
     cut = k in CUTS
@@ -191,7 +212,14 @@ def table(folder, pack, vise, out, leo, classes, pairs):
             if i == -1 or k not in own:
                 continue
             old = tab[i]
-            base = dict(old, **own[k], tint=[1.0, 1.0, 1.0], bump=flat['bump'], own=True)
+            keep_bump = old.get('kind', '').lower() in KEEP_BUMP_KINDS or kinds.get(k) == 'track'
+            base = dict(
+                old,
+                **own[k],
+                tint=[1.0, 1.0, 1.0],
+                bump=old['bump'] if (keep_bump and old.get('bump')) else flat['bump'],
+                own=True,
+            )
             if old['kind'] == GLASSY and k not in sheets:
                 base.update(spec=glass['spec'], bump=glass['bump'], detail=glass['detail'])
             elif old['kind'] == GLASSY:

@@ -147,6 +147,15 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(ob.format_eta(125), "2m 05s left")
         self.assertEqual(ob.format_eta(3665), "1h 01m left")
 
+    def test_high_detail_road_mud_and_signage_rules(self):
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import ls_own
+
+        for sample in ("road_asphalt_markings", "country_mud_01", "bank_sign_front", "dirt_track_a"):
+            self.assertIsNotNone(ls_own.HIGH_DETAIL_RE.search(sample), sample)
+        for kind in ("road", "mud", "dirt", "concrete", "brick", "stone"):
+            self.assertIn(kind, ls_own.KEEP_BUMP_KINDS)
+
 
 if __name__ == "__main__":
     unittest.main()
