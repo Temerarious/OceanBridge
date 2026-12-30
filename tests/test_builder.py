@@ -240,6 +240,27 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(int(out[1, 0, 2]), 225)
         self.assertEqual(int(out[1, 1, 2]), 225)
 
+    def test_smooth_coastal_heightfield_removes_blocky_drops_and_preserves_docks(self):
+        import numpy as np
+
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import smooth_coastlines as sc
+
+        # 32x32 heightfield with a sharp 1-pixel vertical drop (z=+4 -> z=-12) at x=16
+        z = np.full((32, 32), -12.0, dtype=np.float32)
+        z[:, :16] = 4.0
+        kind = np.zeros((32, 32), dtype=np.uint8)
+        # Mark rows 24..31 as paved concrete dock (kind=2): must remain sharp
+        kind[24:, :16] = 2
+
+        z_sm, stats = sc.smooth_coastal_heightfield(z, kind, passes=10)
+        self.assertGreater(stats["before_vertical_drops"], 0)
+        self.assertEqual(stats["after_vertical_drops"], 0)
+        # Natural coast (row 10, col 15) should now be smoothly beveled (< 4.0)
+        self.assertLess(float(z_sm[10, 15]), 3.5)
+        # Paved concrete dock (row 28, col 14) must remain completely untouched at 4.0
+        self.assertAlmostEqual(float(z_sm[28, 14]), 4.0, places=3)
+
 
 if __name__ == "__main__":
     unittest.main()
