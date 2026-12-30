@@ -27,8 +27,8 @@ It needs a mod loader (VISE or ViceHook).
 | Pause map and minimap | Land, water, roads and buildings are drawn on the development PC. No GPS routes, street or area names, or icons on the new island yet. The builder does not make the map files yet |
 | A first set of shop interiors | Working |
 | Other interiors | Not done |
-| Trees, plants and grass | Early tests |
-| Lakes and rivers above sea level | Not done |
+| Trees, plants and grass | Working; 861 distance-streamed 254 m vegetation tiles (~225k plants) verified in-game |
+| Lakes and rivers above sea level | Working; inland lakes, reservoirs, and rivers (`water.zmt`) verified in-game |
 | Builder and progress window | Standalone GUI + CLI (`builder/oceanbridge_builder.py`) with `OB-01`..`OB-06` checks and manifest tracking |
 
 ## What is here

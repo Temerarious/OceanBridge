@@ -142,7 +142,8 @@ std::string serialize_addon_json(const AddonManifest& manifest) {
 
 bool parse_addon_json(const std::string& json, AddonManifest& out) {
     out = AddonManifest{};
-    if (json.find("gta6-ocean-bridge-addon-v1") == std::string::npos) return false;
+    if (json.find("gta6-ocean-bridge-addon-v1") == std::string::npos &&
+        json.find("ocean-bridge-addon-v1") == std::string::npos) return false;
 
     const auto bpos = json.find("\"bridge\"");
     if (bpos != std::string::npos) {

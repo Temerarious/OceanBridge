@@ -260,7 +260,7 @@ def is_install_up_to_date(mod_root: Path, base_fp: str, older_fp: str) -> bool:
             data.get("base_fingerprint") != base_fp or
             data.get("older_fingerprint") != older_fp):
         return False
-    # Verify core add-on & base-map override folders exist and are non-empty
+    # Verify core add-on, base-map override, vegetation, and inland water outputs exist
     required_dirs = [
         mod_root / "mods" / "stream" / "lsopening",
         mod_root / "mods" / "stream" / "lsmap",
@@ -268,9 +268,12 @@ def is_install_up_to_date(mod_root: Path, base_fp: str, older_fp: str) -> bool:
         mod_root / "mods" / "stream" / "addon" / "lsland",
         mod_root / "mods" / "stream" / "addon" / "lsrest",
         mod_root / "mods" / "stream" / "addon" / "lsmap",
+        mod_root / "mods" / "stream" / "addon" / "lsplants",
         plugin_dir(mod_root) / "addons",
+        plugin_dir(mod_root) / "addons" / "plants",
     ]
-    return all(d.is_dir() and any(d.iterdir()) for d in required_dirs)
+    water_zmt = mod_root / "mods" / "platform" / "levels" / "americas" / "water.zmt"
+    return water_zmt.is_file() and all(d.is_dir() and any(d.iterdir()) for d in required_dirs)
 
 
 def write_manifest(mod_root: Path, base_fp: str, older_fp: str) -> Path:
@@ -290,6 +293,8 @@ def write_manifest(mod_root: Path, base_fp: str, older_fp: str) -> Path:
             "island",
             "countryside_smooth",
             "textures",
+            "vegetation",
+            "inland_water",
             "minimap",
         ],
         "built_at": built_at,
@@ -371,6 +376,11 @@ def build_pipeline_steps() -> list[StepSpec]:
             cfg.repo_root / "dev" / "map" / "outline.py",
             cfg.repo_root / "dev" / "map" / "roads.py",
             cfg.repo_root / "dev" / "map" / "tiles.py",
+            cfg.repo_root / "dev" / "plants_water" / "plantcut.py",
+            cfg.repo_root / "dev" / "plants_water" / "place.py",
+            cfg.repo_root / "dev" / "plants_water" / "swap_low.py",
+            cfg.repo_root / "dev" / "plants_water" / "water.py",
+            cfg.repo_root / "dev" / "plants_water" / "waterfile.py",
         ]
         missing = [str(p.relative_to(cfg.repo_root)) for p in required_scripts if not p.is_file()]
         if missing:
@@ -479,6 +489,71 @@ def build_pipeline_steps() -> list[StepSpec]:
             env=env,
         )
 
+    def step_inland_water(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
+        assert cfg.work_dir is not None and cfg.mod_root is not None
+        py = sys.executable
+        env = _step_env(cfg)
+        run_tool_step(
+            [py, str(cfg.repo_root / "dev" / "plants_water" / "water.py")],
+            cfg.repo_root,
+            "Build inland lakes, reservoirs, and river quads above sea level",
+            cfg.dry_run,
+            lambda f, m: report(f * 0.55, m),
+            env=env,
+        )
+        run_tool_step(
+            [py, str(cfg.repo_root / "dev" / "plants_water" / "waterfile.py")],
+            cfg.repo_root,
+            "Pack local water.zmt override (with sea cut out under island)",
+            cfg.dry_run,
+            lambda f, m: report(0.55 + f * 0.45, m),
+            env=env,
+        )
+        if not cfg.dry_run:
+            src_zmt = cfg.work_dir / "out" / "water" / "B_sea_cut" / "water.zmt"
+            dst_zmt = cfg.mod_root / "mods" / "platform" / "levels" / "americas" / "water.zmt"
+            if src_zmt.is_file():
+                dst_zmt.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_zmt, dst_zmt)
+
+    def step_vegetation(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
+        assert cfg.work_dir is not None and cfg.mod_root is not None
+        py = sys.executable
+        env = _step_env(cfg)
+        plants_stream = cfg.mod_root / "mods" / "stream" / "addon" / "lsplants"
+        plants_out = cfg.work_dir / "out" / "island"
+        run_tool_step(
+            [py, str(cfg.repo_root / "dev" / "plants_water" / "plantcut.py"), str(plants_stream)],
+            cfg.repo_root,
+            "Rebuild low-foliage cut-out drawables",
+            cfg.dry_run,
+            lambda f, m: report(f * 0.35, m),
+            env=env,
+        )
+        run_tool_step(
+            [py, str(cfg.repo_root / "dev" / "plants_water" / "place.py"), str(plants_out), "-15000", "5000", "-6000", "17000"],
+            cfg.repo_root,
+            "Generate 254 m distance-streamed island vegetation tiles",
+            cfg.dry_run,
+            lambda f, m: report(0.35 + f * 0.45, m),
+            env=env,
+        )
+        if not cfg.dry_run:
+            dst_tiles = plugin_dir(cfg.mod_root) / "addons" / "plants"
+            _copy_dir_contents(plants_out / "main", dst_tiles)
+            tile_files = sorted(str(p) for p in dst_tiles.glob("*.json"))
+            for i in range(0, len(tile_files), 150):
+                run_tool_step(
+                    [py, str(cfg.repo_root / "dev" / "plants_water" / "swap_low.py"), *tile_files[i : i + 150]],
+                    cfg.work_dir,
+                    "Apply cut-out foliage hashes to vegetation tiles",
+                    cfg.dry_run,
+                    lambda f, m: report(0.80 + f * 0.20, m),
+                    env=env,
+                )
+        else:
+            report(1.0, "[dry-run] Would swap low-foliage hashes into addons/plants/")
+
     def step_minimap(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
         assert cfg.work_dir is not None and cfg.mod_root is not None
         py = sys.executable
@@ -535,13 +610,15 @@ def build_pipeline_steps() -> list[StepSpec]:
 
     return [
         StepSpec("tools", "Verify generator scripts", 4.0, step_check_tools),
-        StepSpec("export", "Export predecessor map & heights", 16.0, step_export),
-        StepSpec("base_access", "Patch base-map collision & build bridge", 14.0, step_base_access_and_bridge),
-        StepSpec("land", "Build island terrain", 18.0, step_land),
-        StepSpec("island", "Build updated island & smooth terrain", 24.0, step_island_and_smooth),
-        StepSpec("textures", "Build local texture packs", 10.0, step_textures),
-        StepSpec("minimap", "Build pause map & minimap", 10.0, step_minimap),
-        StepSpec("verify", "Finalize & verify installation", 4.0, step_verify_install),
+        StepSpec("export", "Export predecessor map & heights", 14.0, step_export),
+        StepSpec("base_access", "Patch base-map collision & build bridge", 12.0, step_base_access_and_bridge),
+        StepSpec("land", "Build island terrain", 15.0, step_land),
+        StepSpec("island", "Build updated island & smooth terrain", 20.0, step_island_and_smooth),
+        StepSpec("textures", "Build local texture packs", 9.0, step_textures),
+        StepSpec("inland_water", "Build inland lakes & rivers", 7.0, step_inland_water),
+        StepSpec("vegetation", "Build distance-streamed vegetation tiles", 9.0, step_vegetation),
+        StepSpec("minimap", "Build pause map & minimap", 7.0, step_minimap),
+        StepSpec("verify", "Finalize & verify installation", 3.0, step_verify_install),
     ]
 
 
