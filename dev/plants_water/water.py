@@ -16,7 +16,7 @@ WORK = os.environ["OB_WORK_DIR"]
 os.chdir(WORK)
 os.makedirs(os.path.join("out", "water"), exist_ok=True)
 
-L = np.load(os.path.join(WORK, "rest", "land_all.npz"))
+L = np.load(os.environ.get("OB_LAND_ALL", os.path.join(WORK, "rest", "land_all.npz")))
 A = L["z"]
 X0, Y0 = int(L["x0"]), int(L["y0"])
 SEA = 0.3
@@ -134,6 +134,29 @@ for l in np.unique(lab):
                 k = (c[0] * s // 2 + i, c[1] * s // 2 + j)
                 if k not in G2 or G2[k][0] < H:
                     G2[k] = (H, p["model"])
+
+# Trim 2 m river/pond/pool edge cells that overhang lower ground (water sticking out past the bank into air).
+for _ in range(4):
+    drop = []
+    for (i, j), (H, _m) in G2.items():
+        for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nk = (i + di, j + dj)
+            if nk in G2 and G2[nk][0] >= H - 0.6:
+                continue
+            ny, nx = nk[1] * 2 - Y0, nk[0] * 2 - X0
+            if 0 <= ny < A.shape[0] - 2 and 0 <= nx < A.shape[1] - 2:
+                nq_ground = A[ny : ny + 2, nx : nx + 2]
+                if nq_ground.size == 4 and float(nq_ground.min()) < H - 0.45:
+                    # Only trim if this cell itself is exposed above ground near the bank
+                    cy, cx = j * 2 - Y0, i * 2 - X0
+                    cq = A[cy : cy + 2, cx : cx + 2]
+                    if cq.size == 4 and float(cq.max()) < H - 0.05:
+                        drop.append((i, j))
+                        break
+    if not drop:
+        break
+    for k in drop:
+        del G2[k]
 
 by = collections.defaultdict(list)
 for (i, j), (H, m) in G2.items():

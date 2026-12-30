@@ -76,7 +76,7 @@ def put(name, P):
 
 put("A_added", own + ours)
 
-L = np.load(os.path.join(WORK, "rest", "land_all.npz"))
+L = np.load(os.environ.get("OB_LAND_ALL", os.path.join(WORK, "rest", "land_all.npz")))
 A = L["z"]
 X0, Y0 = int(L["x0"]), int(L["y0"])
 S = [
