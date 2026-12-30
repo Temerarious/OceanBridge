@@ -247,6 +247,94 @@ bool path_injector_apply(LogFn log, const std::wstring& bin_path) {
         total_links += n_links;
     }
 
+    // Stitch east bridgehead add-on node to nearest loaded stock road node (if present)
+    // so GPS routing can cross from the bridge onto the base map seamlessly.
+    constexpr float kBridgeEastX = -6617.0f;
+    constexpr float kBridgeEastY = 5334.0f;
+    OwnedRegion* bridge_reg = nullptr;
+    uint16_t bridge_ni = 0;
+    float best_bridge_d2 = 400.0f * 400.0f;
+    for (auto* own : g_owned) {
+        for (uint16_t i = 0; i < own->nodes.size(); ++i) {
+            const float dx = own->nodes[i].x - kBridgeEastX;
+            const float dy = own->nodes[i].y - kBridgeEastY;
+            const float d2 = dx * dx + dy * dy;
+            if (d2 < best_bridge_d2) {
+                best_bridge_d2 = d2;
+                bridge_reg = own;
+                bridge_ni = i;
+            }
+        }
+    }
+
+    if (bridge_reg) {
+        const auto& bn = bridge_reg->nodes[bridge_ni];
+        const int bcol = static_cast<int>(std::floor(bn.x / 512.0f + 30.0f));
+        const int brow = static_cast<int>(std::floor(bn.y / 512.0f + 40.0f));
+        uint16_t best_sr = 0, best_sn = 0;
+        float best_sd2 = 600.0f * 600.0f;
+        bool found_stock = false;
+        for (int dr = -2; dr <= 2; ++dr) {
+            for (int dc = -2; dc <= 2; ++dc) {
+                const int r = brow + dr;
+                const int c = bcol + dc;
+                if (r < 0 || r >= 80 || c < 0 || c >= 60) continue;
+                const uint32_t sr = static_cast<uint32_t>(r * 60 + c);
+                bool is_ours = false;
+                for (auto* own : g_owned) {
+                    if (own->region_idx == sr) { is_ours = true; break; }
+                }
+                if (is_ours) continue;
+                uintptr_t rp = 0;
+                if (!seh_read(pf + kRegionsOffset + static_cast<uintptr_t>(sr) * 8, &rp, 8) || rp < 0x10000) continue;
+                EnginePathRegion reg{};
+                if (!seh_read(rp, &reg, sizeof(reg)) || !reg.nodes || reg.node_count == 0 || reg.node_count > 4096) continue;
+                for (uint16_t ni = 0; ni < reg.node_count; ++ni) {
+                    EnginePathNode sn{};
+                    if (!seh_read(reinterpret_cast<uintptr_t>(reg.nodes) + static_cast<uintptr_t>(ni) * sizeof(EnginePathNode), &sn, sizeof(sn))) break;
+                    const float dx = sn.x - bn.x;
+                    const float dy = sn.y - bn.y;
+                    const float d2 = dx * dx + dy * dy;
+                    if (d2 < best_sd2) {
+                        best_sd2 = d2;
+                        best_sr = static_cast<uint16_t>(sr);
+                        best_sn = ni;
+                        found_stock = true;
+                    }
+                }
+            }
+        }
+        if (found_stock && bridge_reg->links.size() < 65500) {
+            // Append contiguous link block for bridge_ni (existing links + new seam link)
+            auto& en = bridge_reg->nodes[bridge_ni];
+            const uint16_t new_first = static_cast<uint16_t>(bridge_reg->links.size());
+            const uint8_t old_cnt = en.link_count;
+            for (uint8_t k = 0; k < old_cnt; ++k) {
+                bridge_reg->links.push_back(bridge_reg->links[en.first_link + k]);
+            }
+            EnginePathLink seam{};
+            std::memset(&seam, 0, sizeof(seam));
+            seam.src_node_id = static_cast<uint32_t>(bridge_reg->region_idx) | (static_cast<uint32_t>(bridge_ni) << 16);
+            seam.dst_node_id = static_cast<uint32_t>(best_sr) | (static_cast<uint32_t>(best_sn) << 16);
+            seam.cost_or_len = 1.5f;
+            seam.link_flags = 0x00000448u;
+            seam.lanes_bwd = 2;
+            seam.lanes_fwd = 2;
+            seam.tail_flags = 0x0D430007u;
+            bridge_reg->links.push_back(seam);
+            en.first_link = new_first;
+            en.link_count = static_cast<uint8_t>(old_cnt + 1);
+            bridge_reg->header.links = bridge_reg->links.data();
+            bridge_reg->header.link_count = static_cast<uint16_t>(bridge_reg->links.size());
+            bridge_reg->header.link_cap = bridge_reg->header.link_count;
+            ++total_links;
+            if (log) {
+                log("path-injector: stitched east bridgehead (r=%u n=%u) -> base road (r=%u n=%u, dist=%.1fm)",
+                    bridge_reg->region_idx, bridge_ni, best_sr, best_sn, std::sqrt(best_sd2));
+            }
+        }
+    }
+
     g_active = true;
     if (log) {
         log("path-injector: installed %u add-on road regions (%zu nodes, %zu links) into CPathFind",

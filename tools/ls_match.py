@@ -25,8 +25,8 @@ KIND = {'plaster': ('sb_07_apt2 id_09_hangar_0 ap_11_s_termin sb_17_hotel_02', N
         'asphalt': ('sb_01_build1_m ap_12b_taxi_de', 3.0), 'slabs': ('sb_24_build1', 3.0), 'tiles': ('ap_11_s_termin', None), 'brick': ('sb_44b_decorba', 3.0), 'blocks': ('id_16_bld_04', 2.9),
         'planks': ('sb_05_newhot01 sb_01b_build4d', 3.0), 'ribbed': ('ap_04_walkway_', 3.0), 'siding': ('sb_43_sunbay_s', 3.0), 'panels': ('sb_04_newshops', 2.4), 'gravel': ('bk_04_building', 1.5),
         'grass': ('bk_04_ground_s', 3.1), 'soil': ('ap_04b_carpark', 3.0), 'sand': ('sb_14_sb14_b2_', 3.1), 'shutter': ('ap_13_chillerp', 3.1), 'glass': ('', 4.0)}
-PICK = {'plaster': (147, 148, 164, 165), 'oldplaster': (133,), 'concrete': (103, 133, 130), 'asphalt': (28, 30), 'slabs': (132,), 'tiles': (166,), 'brick': (192,), 'blocks': (90,), 'planks': (175, 184),
-        'ribbed': (95,), 'siding': (145,), 'panels': (159,), 'gravel': (137,), 'grass': (173,), 'soil': (42,), 'sand': (153,), 'shutter': (62,)}
+PICK = {'plaster': (119, 139, 144, 122), 'oldplaster': (133,), 'concrete': (103, 133, 105), 'asphalt': (53, 65), 'slabs': (132,), 'tiles': (166,), 'brick': (192,), 'blocks': (90,), 'planks': (175, 200),
+        'ribbed': (95,), 'siding': (145,), 'panels': (159,), 'gravel': (42,), 'grass': (42,), 'soil': (42,), 'sand': (153,), 'shutter': (62,)}
 SOFT = 85                                           # its gloss picture: even, rough, no metal
 NAME = (('road|tarmac|asphalt|parking|freeway|feltroof|roof04|roof06b|concrete25|concrete31', 'asphalt'), ('sidewalk|pavement|paving|slab|promenade|alleycrack|beachbike|roof06|floortile|crossing', 'slabs'),
         ('grass|lawn|turf|cs4lay', 'grass'), ('mud|dirt|soil|woodchip|litter|rivchan', 'soil'), ('sand|beachhard|beachflot', 'sand'), ('gravel|shingle|grav', 'gravel'),
