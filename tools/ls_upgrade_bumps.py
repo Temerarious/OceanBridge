@@ -287,14 +287,13 @@ def _patch_drawable(r, d) -> int:
             d47_off = cptr + CONST_AT + 47 * 4
             cur_44 = struct.unpack_from("<f", r.sys, d44_off)[0]
             cur_45 = struct.unpack_from("<f", r.sys, d45_off)[0]
-            want_44 = 0.65 if matte_spec is not None else 0.35
-            want_45 = 0.85 if matte_spec is not None else 0.45
+            want_44 = 0.70 if matte_spec is not None else 0.55
+            want_45 = 0.90 if matte_spec is not None else 0.70
             if cur_44 < want_44 - 0.05 or cur_45 < want_45 - 0.05:
                 struct.pack_into("<f", r.sys, d44_off, float(want_44))
                 struct.pack_into("<f", r.sys, d45_off, float(want_45))
-                if matte_spec is not None:
-                    struct.pack_into("<f", r.sys, d46_off, 20.0)
-                    struct.pack_into("<f", r.sys, d47_off, 20.0)
+                struct.pack_into("<f", r.sys, d46_off, 20.0 if matte_spec is not None else 18.0)
+                struct.pack_into("<f", r.sys, d47_off, 20.0 if matte_spec is not None else 18.0)
                 slot_changed = True
 
         if slot_changed:

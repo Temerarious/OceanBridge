@@ -702,7 +702,7 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
         }
     }
     if (wanted.size() > room) wanted.resize(room);
-    if (wanted.size() > 64) wanted.resize(64);  // keep dense grass & foliage streaming briskly
+    if (wanted.size() > 24) wanted.resize(24);  // keep dense grass brisk without spiking urban streaming
     for (const auto& w : wanted) {
         auto& p = *w.second;
         const int lod = static_cast<int>(p.stream_radius > 1000.0 ? p.stream_radius * 1.2 : 1200.0);
@@ -713,7 +713,7 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
             const bool vis_ok = !p.visual_hash64 || native_has_model_loaded(p.visual_hash64);
             const bool col_ok = !p.collision_hash64 || native_has_model_loaded(p.collision_hash64);
             if (vis_ok && !p.collision_hash64) {
-                if (on_their_way >= 64) break;
+                if (on_their_way >= 24) break;
                 if (native_ask_static_object(p.visual_hash64, {p.pos.x, p.pos.y, p.pos.z + static_cast<float>(p.low)})) {
                     p.asked = GetTickCount64();
                     ++on_their_way;
