@@ -90,14 +90,16 @@ void BridgeStreamer::tick() {
     const bool on_tropical_island = (pos.x >= 400.0f && pos.x <= 4200.0f &&
                                      pos.y >= -8500.0f && pos.y <= -5000.0f);
     if (zone_st.zone == MapZone::SecondIsland || on_tropical_island) {
-        // Inland lakes, coves, harbors, pools, and canals get near-glass calming; outer coast gets gentle ripples.
+        // Strict min/max wave-motion clamp:
+        // Inland lakes, rivers, pools, canals, and the tropical harbor get 0.0f (flat, zero swell over land);
+        // outer coastlines get gentle non-overflowing ripples (0.05f wave scaler, 0.15f Beaufort).
         const bool tropical_harbor = on_tropical_island &&
-            (pos.x >= 2100.0f && pos.x <= 2800.0f && pos.y >= -7050.0f && pos.y <= -6350.0f);
+            (pos.x >= 2000.0f && pos.x <= 2900.0f && pos.y >= -7200.0f && pos.y <= -6250.0f);
         const bool inland = on_tropical_island
-            ? (pos.z > 2.0f || tropical_harbor || (pos.x > 1400.0f && pos.x < 3000.0f && pos.y > -7600.0f && pos.y < -6000.0f))
-            : (pos.z > 2.5f || (pos.x > -12600.0f && pos.x < -7800.0f && pos.y > 7600.0f && pos.y < 14600.0f));
-        native_set_calmed_wave_height_scaler(inland ? 0.04f : 0.16f);
-        native_override_ocean_beaufort_scale(inland ? 0.08f : 0.45f);
+            ? (pos.z > 1.8f || tropical_harbor || (pos.x > 1400.0f && pos.x < 3000.0f && pos.y > -7600.0f && pos.y < -6000.0f))
+            : (pos.z > 2.2f || (pos.x > -12600.0f && pos.x < -7800.0f && pos.y > 7600.0f && pos.y < 14600.0f));
+        native_set_calmed_wave_height_scaler(inland ? 0.0f : 0.05f);
+        native_override_ocean_beaufort_scale(inland ? 0.0f : 0.15f);
         island_water_calmed = true;
     } else if (island_water_calmed) {
         native_set_calmed_wave_height_scaler(1.0f);

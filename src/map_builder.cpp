@@ -665,7 +665,7 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
     static size_t most_objects = 0;
     if (!most_objects) {
         const uint32_t places = native_script_object_places();
-        most_objects = places >= 4000 ? 2200 : 330;
+        most_objects = places >= 4000 ? 3500 : 330;
         if (log_) log_("map-builder: the game has %u places for script objects, using at most %zu", places, most_objects);
     }
     const size_t held = spawned_count() + static_cast<size_t>(on_their_way);
@@ -702,7 +702,7 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
         }
     }
     if (wanted.size() > room) wanted.resize(room);
-    if (wanted.size() > 24) wanted.resize(24);  // keep streaming brisk across dense foliage tiles
+    if (wanted.size() > 64) wanted.resize(64);  // keep dense grass & foliage streaming briskly
     for (const auto& w : wanted) {
         auto& p = *w.second;
         const int lod = static_cast<int>(p.stream_radius > 1000.0 ? p.stream_radius * 1.2 : 1200.0);
@@ -713,7 +713,7 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
             const bool vis_ok = !p.visual_hash64 || native_has_model_loaded(p.visual_hash64);
             const bool col_ok = !p.collision_hash64 || native_has_model_loaded(p.collision_hash64);
             if (vis_ok && !p.collision_hash64) {
-                if (on_their_way >= 16) break;
+                if (on_their_way >= 64) break;
                 if (native_ask_static_object(p.visual_hash64, {p.pos.x, p.pos.y, p.pos.z + static_cast<float>(p.low)})) {
                     p.asked = GetTickCount64();
                     ++on_their_way;
