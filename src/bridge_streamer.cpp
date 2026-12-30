@@ -87,14 +87,14 @@ void BridgeStreamer::tick() {
     // and sheltered coastlines do not undulate like open ocean swells.
     static bool island_water_calmed = false;
     const auto zone_st = compute_population_shift(pos.x, pos.y);
-    const bool on_tropical_island = (pos.x >= -400.0f && pos.x <= 4000.0f &&
-                                     pos.y >= -12200.0f && pos.y <= -8600.0f);
+    const bool on_tropical_island = (pos.x >= 400.0f && pos.x <= 4200.0f &&
+                                     pos.y >= -8500.0f && pos.y <= -5000.0f);
     if (zone_st.zone == MapZone::SecondIsland || on_tropical_island) {
         // Inland lakes, coves, harbors, pools, and canals get near-glass calming; outer coast gets gentle ripples.
         const bool tropical_harbor = on_tropical_island &&
-            (pos.x >= 1700.0f && pos.x <= 2400.0f && pos.y >= -10250.0f && pos.y <= -9550.0f);
+            (pos.x >= 2100.0f && pos.x <= 2800.0f && pos.y >= -7050.0f && pos.y <= -6350.0f);
         const bool inland = on_tropical_island
-            ? (pos.z > 2.0f || tropical_harbor || (pos.x > 1000.0f && pos.x < 2600.0f && pos.y > -10800.0f && pos.y < -9200.0f))
+            ? (pos.z > 2.0f || tropical_harbor || (pos.x > 1400.0f && pos.x < 3000.0f && pos.y > -7600.0f && pos.y < -6000.0f))
             : (pos.z > 2.5f || (pos.x > -12600.0f && pos.x < -7800.0f && pos.y > 7600.0f && pos.y < 14600.0f));
         native_set_calmed_wave_height_scaler(inland ? 0.04f : 0.16f);
         native_override_ocean_beaufort_scale(inland ? 0.08f : 0.45f);
