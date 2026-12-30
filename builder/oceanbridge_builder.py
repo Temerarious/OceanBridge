@@ -379,6 +379,7 @@ def build_pipeline_steps() -> list[StepSpec]:
             cfg.repo_root / "dev" / "plants_water" / "plantcut.py",
             cfg.repo_root / "dev" / "plants_water" / "place.py",
             cfg.repo_root / "dev" / "plants_water" / "swap_low.py",
+            cfg.repo_root / "dev" / "plants_water" / "grass_cover.py",
             cfg.repo_root / "dev" / "plants_water" / "water.py",
             cfg.repo_root / "dev" / "plants_water" / "waterfile.py",
         ]
@@ -540,7 +541,10 @@ def build_pipeline_steps() -> list[StepSpec]:
         )
         if not cfg.dry_run:
             dst_tiles = plugin_dir(cfg.mod_root) / "addons" / "plants"
+            dst_street = plugin_dir(cfg.mod_root) / "addons" / "plants_street"
+            dst_grass = plugin_dir(cfg.mod_root) / "addons" / "plants_grass"
             _copy_dir_contents(plants_out / "main", dst_tiles)
+            _copy_dir_contents(plants_out / "street", dst_street)
             tile_files = sorted(str(p) for p in dst_tiles.glob("*.json"))
             for i in range(0, len(tile_files), 150):
                 run_tool_step(
@@ -548,11 +552,19 @@ def build_pipeline_steps() -> list[StepSpec]:
                     cfg.work_dir,
                     "Apply cut-out foliage hashes to vegetation tiles",
                     cfg.dry_run,
-                    lambda f, m: report(0.80 + f * 0.20, m),
+                    lambda f, m: report(0.75 + f * 0.12, m),
                     env=env,
                 )
+            run_tool_step(
+                [py, str(cfg.repo_root / "dev" / "plants_water" / "grass_cover.py"), str(dst_grass)],
+                cfg.repo_root,
+                "Generate biome-matched grass & wildflower cover tiles",
+                cfg.dry_run,
+                lambda f, m: report(0.87 + f * 0.13, m),
+                env=env,
+            )
         else:
-            report(1.0, "[dry-run] Would swap low-foliage hashes into addons/plants/")
+            report(1.0, "[dry-run] Would swap low-foliage hashes and generate biome grass cover tiles")
 
     def step_minimap(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
         assert cfg.work_dir is not None and cfg.mod_root is not None

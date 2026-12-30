@@ -357,6 +357,8 @@ int MapBuilder::load_all_addons(BridgeSpec& io_bridge_spec) {
     }
 
     scan_tile_dir(addon_dir_ + L"\\plants", true);
+    scan_tile_dir(addon_dir_ + L"\\plants_street", true);
+    scan_tile_dir(addon_dir_ + L"\\plants_grass", true);
 
     selected_idx_ = props_.empty() ? -1 : 0;
     if (log_) {
@@ -645,7 +647,11 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
             const double d = std::hypot(p.pos.x - player_pos.x, p.pos.y - player_pos.y);
             if (p.spawned && d > reach + std::min(despawn_radius_ - stream_radius_, reach * 0.12)) despawn_prop(p);
             else if (!p.spawned && !p.asked && d > reach) give_back(p);  // left before it was made
-            else if (!p.spawned && !p.asked) wanted.emplace_back(d / reach, &p);  // near land and buildings before the skyline
+            else if (!p.spawned && !p.asked) {
+                // Buildings and terrain always take priority over decorative plants.
+                const double prio = (d / reach) + (p.plant ? 0.35 : 0.0);
+                wanted.emplace_back(prio, &p);
+            }
         }
     };
     scan_list(props_);
@@ -658,7 +664,7 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
     static size_t most_objects = 0;
     if (!most_objects) {
         const uint32_t places = native_script_object_places();
-        most_objects = places >= 4000 ? 1500 : 330;
+        most_objects = places >= 4000 ? 2200 : 330;
         if (log_) log_("map-builder: the game has %u places for script objects, using at most %zu", places, most_objects);
     }
     const size_t held = spawned_count() + static_cast<size_t>(on_their_way);
@@ -695,7 +701,7 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
         }
     }
     if (wanted.size() > room) wanted.resize(room);
-    if (wanted.size() > 12) wanted.resize(12);  // never more requests at once than the streamer can work through
+    if (wanted.size() > 24) wanted.resize(24);  // keep streaming brisk across dense foliage tiles
     for (const auto& w : wanted) {
         auto& p = *w.second;
         const int lod = static_cast<int>(p.stream_radius > 1000.0 ? p.stream_radius * 1.2 : 1200.0);
