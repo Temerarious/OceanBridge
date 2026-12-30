@@ -220,6 +220,26 @@ class BuilderTests(unittest.TestCase):
                 must_preserve,
             )
 
+    def test_fix_high_altitude_mountain_weights(self):
+        import numpy as np
+
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import fix_mountain_terrain as fmt
+
+        w = np.zeros((2, 2, 4), dtype=np.uint8)
+        w[..., 0] = 20
+        w[..., 1] = 10
+        w[..., 2] = 50
+        w[..., 3] = 255
+        z = np.array([[5.0, 20.0], [30.0, 170.0]], dtype=np.float32)
+        out = fmt.fix_high_altitude_weights(w, z, min_elevation_m=25.0)
+        # Coastal low-elevation pixels stay unchanged (preserve beach sand)
+        self.assertEqual(int(out[0, 0, 2]), 50)
+        self.assertEqual(int(out[0, 1, 2]), 50)
+        # High-altitude mountain pixels route remainder (255 - 80 = 175) into ch2 (50 + 175 = 225)
+        self.assertEqual(int(out[1, 0, 2]), 225)
+        self.assertEqual(int(out[1, 1, 2]), 225)
+
 
 if __name__ == "__main__":
     unittest.main()
