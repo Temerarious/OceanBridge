@@ -1,0 +1,105 @@
+name: Release
+
+# Builds OceanBridge's plugins from source, runs the C++ and Python test suites,
+# and on a version tag (v0.1.6, ...) packages OceanBridge-<version>.zip with
+# SHA256SUMS.txt and a GitHub build provenance attestation.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Initialize Visual Studio x64 environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure and build main plugin and C++ tests
+        run: |
+          cmake -S . -B build -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\build\Release\bridge_test.exe
+          exit $LASTEXITCODE
+
+      - name: Build pause-map and texture loader plugins
+        run: |
+          if (-not (Test-Path build\out\Release)) { New-Item -ItemType Directory -Path build\out\Release -Force | Out-Null }
+          cl /nologo /std:c++20 /O2 /MT /W3 /EHsc /LD /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /Isrc_map /Ithird_party\vise\include src_map\ls_map.cpp /Fo:build\ls_map.obj /Fe:build\out\Release\ls_map.asi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cl /nologo /std:c++20 /O2 /MT /W3 /EHsc /LD /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS src_textures\ls_textures.cpp /Fo:build\ls_textures.obj /Fe:build\out\Release\ls_textures.asi
+          exit $LASTEXITCODE
+
+      - name: Run Python builder tests
+        run: |
+          python -m unittest discover -s tests -p "test_*.py" -v
+          exit $LASTEXITCODE
+
+      - name: Package release archive and checksums
+        if: github.ref_type == 'tag'
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ver = $tag.TrimStart('v')
+          $stage = "dist\stage"
+          $zip = "dist\OceanBridge-$ver.zip"
+          New-Item -ItemType Directory -Path "$stage\plugins","$stage\builder" -Force | Out-Null
+          Copy-Item "build\out\Release\*.asi" "$stage\plugins\"
+          Copy-Item "src_map\ls_map.ini" "$stage\plugins\"
+          Copy-Item "builder\oceanbridge_builder.py" "$stage\builder\"
+          Copy-Item "tools" "$stage\tools" -Recurse
+          Copy-Item "dev" "$stage\dev" -Recurse
+          Copy-Item "LICENSE" "$stage\"
+          Copy-Item "README.md" "$stage\"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  OceanBridge-$ver.zip" | Set-Content -Path "dist\SHA256SUMS.txt" -Encoding ascii
+
+      - uses: actions/attest-build-provenance@v2
+        if: github.ref_type == 'tag'
+        with:
+          subject-path: |
+            dist/OceanBridge-*.zip
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ver = $tag.TrimStart('v')
+          $files = "dist/OceanBridge-$ver.zip", "dist/SHA256SUMS.txt"
+          $made = gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($made -contains $tag) {
+            gh release upload $tag @files --repo $env:GITHUB_REPOSITORY --clobber
+          } else {
+            gh release create $tag @files --repo $env:GITHUB_REPOSITORY --verify-tag --title "OceanBridge $tag" --generate-notes
+          }
+          exit $LASTEXITCODE

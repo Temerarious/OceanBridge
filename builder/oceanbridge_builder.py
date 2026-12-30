@@ -309,6 +309,11 @@ def _step_env(cfg: BuildConfig) -> dict[str, str]:
         env["OB_MOD_ROOT"] = str(cfg.mod_root)
     if cfg.work_dir is not None:
         env["OB_WORK_DIR"] = str(cfg.work_dir)
+    if not env.get("OB_REF"):
+        for cand in (cfg.repo_root, cfg.repo_root / "third_party"):
+            if (cand / "ref").is_dir():
+                env["OB_REF"] = str(cand)
+                break
     return env
 
 
