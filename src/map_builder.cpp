@@ -633,6 +633,30 @@ void MapBuilder::take_arrivals() {
 void MapBuilder::update_streaming(const Vec3f& player_pos) {
     update_lazy_tiles(player_pos);
     take_arrivals();
+
+    // Estimate smoothed forward velocity so non-plant roads/buildings/terrain pre-stream
+    // 350 m ahead of travel direction and arrive with full-resolution textures before approach.
+    static bool has_prev = false;
+    static Vec3f prev_pos{};
+    static double smooth_vx = 0.0, smooth_vy = 0.0;
+    double look_x = player_pos.x, look_y = player_pos.y;
+    if (has_prev) {
+        const double dx = player_pos.x - prev_pos.x;
+        const double dy = player_pos.y - prev_pos.y;
+        const double step = std::hypot(dx, dy);
+        if (step > 0.15 && step < 150.0) {
+            smooth_vx = smooth_vx * 0.75 + (dx / step) * 0.25;
+            smooth_vy = smooth_vy * 0.75 + (dy / step) * 0.25;
+        }
+        const double vlen = std::hypot(smooth_vx, smooth_vy);
+        if (vlen > 0.1) {
+            look_x = player_pos.x + (smooth_vx / vlen) * 320.0;
+            look_y = player_pos.y + (smooth_vy / vlen) * 320.0;
+        }
+    }
+    prev_pos = player_pos;
+    has_prev = true;
+
     int spawned_this_tick = 0;
     int on_their_way = 0;
     for (const auto& p : props_) on_their_way += p.asked != 0;
@@ -641,19 +665,32 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
         for (const auto& p : t.props) on_their_way += p.asked != 0;
     }
     // Nearest first, so that the ground under the player comes before the skyline.
+    // Pre-request non-plant road/terrain/building models along the 320 m lookahead cone so
+    // high-res road textures are resident in VRAM before the camera reaches them.
+    int pre_requested = 0;
     std::vector<std::pair<double, PlacedProp*>> wanted;
     auto scan_list = [&](std::vector<PlacedProp>& list) {
         for (auto& p : list) {
             const double reach = p.stream_radius > 0 ? p.stream_radius : stream_radius_;
             const double d = std::hypot(p.pos.x - player_pos.x, p.pos.y - player_pos.y);
+            const double d_ahead = p.plant ? d : std::hypot(p.pos.x - look_x, p.pos.y - look_y);
+            const double eff_d = std::min(d, d_ahead);
             if (p.spawned && d > reach + std::min(despawn_radius_ - stream_radius_, reach * 0.12)) despawn_prop(p);
-            else if (!p.spawned && !p.asked && d > reach) give_back(p);  // left before it was made
+            else if (!p.spawned && !p.asked && eff_d > reach + (p.plant ? 0.0 : 280.0)) give_back(p);
             else if (!p.spawned && !p.asked) {
-                // Buildings and terrain take priority over distant plants, while very close
-                // roadside/median grass (<22 m) stays responsive even at highway speeds.
+                if (!p.plant && eff_d > reach && eff_d <= reach + 280.0) {
+                    if (pre_requested < 24 && p.visual_hash64 && !native_has_model_loaded(p.visual_hash64)) {
+                        p.held = true;
+                        native_request_model(p.visual_hash64);
+                        ++pre_requested;
+                    }
+                    continue;
+                }
+                if (eff_d > reach) continue;
+                // Roads, terrain, and buildings along the approach path always stream before distant plants.
                 const double prio = p.plant
-                    ? (d < 22.0 ? (d / reach) * 0.5 + 0.12 : (d / reach) + 0.35)
-                    : (d / reach);
+                    ? (d < 22.0 ? (d / reach) * 0.5 + 0.18 : (d / reach) + 0.40)
+                    : (eff_d / reach);
                 wanted.emplace_back(prio, &p);
             }
         }
@@ -708,7 +745,7 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
         }
     }
     if (wanted.size() > room) wanted.resize(room);
-    if (wanted.size() > 24) wanted.resize(24);  // keep dense grass brisk without spiking urban streaming
+    if (wanted.size() > 48) wanted.resize(48);  // keep road/terrain streaming brisk at highway speeds
     for (const auto& w : wanted) {
         auto& p = *w.second;
         const int lod = static_cast<int>(p.stream_radius > 1000.0 ? p.stream_radius * 1.2 : 1200.0);
@@ -719,7 +756,11 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
             const bool vis_ok = !p.visual_hash64 || native_has_model_loaded(p.visual_hash64);
             const bool col_ok = !p.collision_hash64 || native_has_model_loaded(p.collision_hash64);
             if (vis_ok && !p.collision_hash64) {
-                if (on_their_way >= 24) break;
+                const int max_in_flight = p.plant ? 24 : 48;
+                if (on_their_way >= max_in_flight) {
+                    if (p.plant) continue;
+                    break;
+                }
                 if (native_ask_static_object(p.visual_hash64, {p.pos.x, p.pos.y, p.pos.z + static_cast<float>(p.low)})) {
                     p.asked = GetTickCount64();
                     ++on_their_way;

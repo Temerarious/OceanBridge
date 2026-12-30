@@ -349,6 +349,23 @@ class BuilderTests(unittest.TestCase):
         # Off-road terrain far from road untouched
         self.assertAlmostEqual(float(z_clr[2, 15]), 10.2, places=2)
 
+    def test_pack_road_graph_to_regions_sorts_by_y_and_packs_header(self):
+        import numpy as np
+
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import build_path_regions as bpr
+
+        pts = np.array(
+            [[-10620.0, 8260.0, 30.0], [-10620.0, 8240.0, 30.0], [-10600.0, 8250.0, 30.0]],
+            dtype=np.float32,
+        )
+        links = [(0, 1, 2, 2), (1, 2, 2, 2)]
+        raw, stats = bpr.pack_road_graph_to_regions(pts, links)
+        self.assertTrue(raw.startswith(b"OBPR"))
+        self.assertEqual(stats["regions"], 1)
+        self.assertEqual(stats["nodes"], 3)
+        self.assertEqual(stats["links"], 4)
+
 
 if __name__ == "__main__":
     unittest.main()
