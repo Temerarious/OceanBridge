@@ -88,6 +88,8 @@ EntityHandle native_find_object(uint64_t model_hash64, Vec3f pos, float reach);
 void native_place_entity(EntityHandle entity, Vec3f pos);
 
 void native_keep_vehicle_alive(EntityHandle veh);
+void native_set_calmed_wave_height_scaler(float scaler);
+void native_override_ocean_beaufort_scale(float scale);
 
 // Dynamic population shifting natives (verified GTA VI 1.0.2.1)
 void native_set_ped_density_multiplier(float mult);

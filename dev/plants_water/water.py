@@ -87,7 +87,7 @@ def rects(cells, H, G2):
                     else [(x0 - 1, y) for y in range(y0, y1)] if d == 2
                     else [(x, y0 - 1) for x in range(x0, x1)]
                 )
-                if len(e) > 40:
+                if len(e) > 120:
                     continue
                 if sum(c in N for c in e) * 3 >= len(e) and all(ok(*c) for c in e):
                     x1 += d == 0
@@ -118,7 +118,7 @@ for l in np.unique(lab):
     if not len(t):
         continue
     flat = p["hi"][2] - p["lo"][2] < 0.35
-    s = 2 if flat or p["area"] < 700 else 4
+    s = 2 if p["area"] < 140 else 4
     f = raster(t, s / 4)
     C = {}
     for (x, y), (h, _) in f.items():
@@ -161,9 +161,14 @@ for _ in range(4):
 by = collections.defaultdict(list)
 for (i, j), (H, m) in G2.items():
     by[H, m].append((i, j))
+model_quads = []
 for (H, m), c in by.items():
     for a, b, c_, d in rects(c, H, G2):
-        Q.append([a * 2, b * 2, c_ * 2, d * 2, H, 0, m])
+        model_quads.append([a * 2, b * 2, c_ * 2, d * 2, H, 0, m])
+# Sort largest lakes/ponds/rivers first so key water bodies never exceed the engine's 4096-quad cap
+model_quads.sort(key=lambda q: -(q[2] - q[0]) * (q[3] - q[1]))
+MAX_MODEL_QUADS = 1000
+Q.extend(model_quads[:MAX_MODEL_QUADS])
 
 W = np.full(A.shape, -99, np.float32)
 for q in Q:

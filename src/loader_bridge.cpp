@@ -35,6 +35,8 @@ constexpr uint64_t kGetGameplayCamCoord      = 0xF467A691A6ACDFDFULL;
 constexpr uint64_t kGetGameplayCamRot        = 0xA7D6A859FDAD2D4AULL;
 constexpr uint64_t kIsControlPressed         = 0x6A8DA5B50C5DE432ULL;
 constexpr uint64_t kIsControlJustPressed     = 0xE224B6D0A7FBE8EFULL;
+constexpr uint64_t kSetCalmedWaveHeightScaler = 0x72311B09CC69CACFULL;
+constexpr uint64_t kOverrideOceanBeaufort     = 0x077EC09603F21411ULL;
 constexpr uint64_t kDisableControlAction     = 0xF863094301664992ULL;
 constexpr uint64_t kSetupScriptThreadPaused  = 0x16D61BD21189FA24ULL;
 constexpr uint64_t kRequestModel             = 0x9DB903CF05D701C5ULL;
@@ -1015,6 +1017,36 @@ void native_remove_blip(int32_t& blip_handle) {
         (void)g_vh.nativeCall();
     }
     blip_handle = 0;
+}
+
+void native_set_calmed_wave_height_scaler(float scaler) {
+    if (loader_kind() == LoaderKind::Vise && g_vise) {
+        vise::Host h(g_vise);
+        vise::NativeCall call;
+        call.push_f32(scaler);
+        (void)h.invoke_native(kSetCalmedWaveHeightScaler, call);
+    } else if (loader_kind() == LoaderKind::ViceHook) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &scaler, sizeof(bits));
+        g_vh.nativeInit(kSetCalmedWaveHeightScaler);
+        g_vh.nativePush64(bits);
+        (void)g_vh.nativeCall();
+    }
+}
+
+void native_override_ocean_beaufort_scale(float scale) {
+    if (loader_kind() == LoaderKind::Vise && g_vise) {
+        vise::Host h(g_vise);
+        vise::NativeCall call;
+        call.push_f32(scale);
+        (void)h.invoke_native(kOverrideOceanBeaufort, call);
+    } else if (loader_kind() == LoaderKind::ViceHook) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &scale, sizeof(bits));
+        g_vh.nativeInit(kOverrideOceanBeaufort);
+        g_vh.nativePush64(bits);
+        (void)g_vh.nativeCall();
+    }
 }
 
 } // namespace obridge

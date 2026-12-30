@@ -82,6 +82,22 @@ void BridgeStreamer::tick() {
         native_keep_vehicle_alive(veh);
     }
 
+    // Calm water simulation on the connected island so pools, rivers, lakes, canals,
+    // and sheltered coastlines do not undulate like open ocean swells.
+    static bool island_water_calmed = false;
+    const auto zone_st = compute_population_shift(pos.x, pos.y);
+    if (zone_st.zone == MapZone::SecondIsland) {
+        // Inland lakes, rivers, pools, and canals get near-glass calming; outer coast gets gentle ripples.
+        const bool inland = pos.z > 2.5f || (pos.x > -12600.0f && pos.x < -7800.0f && pos.y > 7600.0f && pos.y < 14600.0f);
+        native_set_calmed_wave_height_scaler(inland ? 0.05f : 0.18f);
+        native_override_ocean_beaufort_scale(inland ? 0.10f : 0.55f);
+        island_water_calmed = true;
+    } else if (island_water_calmed) {
+        native_set_calmed_wave_height_scaler(1.0f);
+        native_override_ocean_beaufort_scale(-1.0f);
+        island_water_calmed = false;
+    }
+
     if (!cfg_.stock_bridge) return;
 
     if (!model_requested_) {
