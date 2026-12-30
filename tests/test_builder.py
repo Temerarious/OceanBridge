@@ -183,6 +183,43 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(stats["native_pbr"], 2)
         self.assertEqual(merged["table"][merged["use"]["coastal_boulder_01"]]["kind"], "gravel")
 
+    def test_ocean_wave_clamp_bc1_and_inland_detection(self):
+        import numpy as np
+
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import ocean_wave_clamp as owc
+
+        # BC1 encode/decode round-trip for calm lake pixel block
+        blk_in = np.broadcast_to(owc.LAKE_RGB, (4, 4, 3)).copy()
+        encoded = owc.encode_bc1_block(blk_in)
+        self.assertEqual(len(encoded), 8)
+        decoded = owc.decode_bc1_block(encoded)
+        self.assertLess(float(np.abs(decoded - blk_in).max()), 0.04)
+
+        # Ring island with an enclosed inland lake in the center
+        land = np.zeros((32, 32), dtype=bool)
+        land[8:24, 8:24] = True
+        land[12:20, 12:20] = False  # enclosed inland lake
+        inland, sheltered, dist_m = owc.compute_inland_and_distance(land)
+        self.assertTrue(bool(inland[16, 16]))
+        self.assertFalse(bool(inland[0, 0]))
+        self.assertEqual(float(dist_m[10, 10]), 0.0)
+        self.assertGreater(float(dist_m[0, 0]), 100.0)
+
+    def test_lowres_wall_filter_preserves_signage_and_roads(self):
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import ls_upgrade_bumps as lub
+
+        for should_upgrade in ("im_concrete18", "sc01_rnad_wall_0002", "im_wall_plaster39", "me_bhhangerwall_02"):
+            self.assertIsNotNone(lub.WALL_INCLUDE_RE.search(should_upgrade), should_upgrade)
+            self.assertIsNone(lub.WALL_EXCLUDE_RE.search(should_upgrade), should_upgrade)
+        for must_preserve in ("bank_sign_wall", "road_asphalt_01", "ih_redneon", "store_window_wall", "im_walloverlay01"):
+            self.assertTrue(
+                lub.WALL_EXCLUDE_RE.search(must_preserve) is not None
+                or lub.WALL_INCLUDE_RE.search(must_preserve) is None,
+                must_preserve,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

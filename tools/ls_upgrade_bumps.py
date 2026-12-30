@@ -9,10 +9,25 @@ Usage: ls_upgrade_bumps.py <match.json> <VISE scripts dir> <addon folder> [addon
 import glob
 import json
 import os
+import re
 import struct
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
+
+WALL_INCLUDE_RE = re.compile(
+    r"wall|stucco|plaster|conc|cement|cinder|facade|render|masonry|bldg|plst",
+    re.IGNORECASE,
+)
+WALL_EXCLUDE_RE = re.compile(
+    r"sign|logo|billboard|poster|banner|store|shop|bank|menu|decal|graffiti|mural|"
+    r"window|door|trim|roof|road|asphalt|street|marking|stripe|curb|sidewalk|pave|"
+    r"towel|bush|rock|stone|dirt|sand|grass|beach|water|wood|plank|metal|tile|brick|"
+    r"glass|fence|vent|pipe|grate|wire|chain|cloth|fabric|carpet|rug|curtain|paint|"
+    r"art|pic|photo|screen|tv|monitor|clock|gauge|panel|switch|btn|label|text|num|"
+    r"letter|alpha|neon|emissive|light|glow|overlay|extras|bits|prop_|lip_|crack|stain|dirt|mud|moss",
+    re.IGNORECASE,
+)
 
 # Verified non-flat native normal maps (key, short_hash) from base title materials
 KIND_BUMP = {
@@ -102,8 +117,83 @@ def build_maps(match_path: str):
     return dif_to_info, kind_bump
 
 
-def _init_worker(vise_scripts: str, dif_to_info: dict):
-    global DW, ZDR, DIF_TO_INFO, DIFFUSE, BUMP, SPECULAR, BUILDING_SHADER, CONST_AT, CONST_LEN
+def build_wall_upgrades(match_path: str, own_keys_path: str, own_bin_dir: str) -> dict:
+    """Identify <=256px pure architectural stucco/plaster/concrete walls (never signage or roads)
+    and map them to crisp native high-res base-title plaster/concrete shaders tinted to their
+    exact original mean RGB color."""
+    if not (own_keys_path and own_bin_dir and os.path.exists(own_keys_path) and os.path.isdir(own_bin_dir)):
+        return {}
+    dims = {}
+    for f in os.listdir(own_bin_dir):
+        if not f.endswith(".bin"):
+            continue
+        parts = f[:-4].split(".")
+        if len(parts) >= 6:
+            k = parts[0]
+            cut = k.startswith("a_")
+            if cut:
+                k = k[2:]
+            dims[k] = (int(parts[1]), int(parts[2]), cut)
+
+    ok = json.load(open(own_keys_path, encoding="utf-8"))
+    dif_to_name = {int(v[0]): k for k, v in ok.items() if isinstance(v, list) and v}
+    m = json.load(open(match_path, encoding="utf-8"))
+
+    # Pick native high-res neutral-white plaster (base 148) and concrete (base 133) with non-flat bumps
+    native_wall = {}
+    for want_kind, pref_base in (("plaster", "148"), ("concrete", "133")):
+        for t in m["table"]:
+            if (not t.get("own") and t.get("kind") == want_kind
+                    and t.get("tint") == [1.0, 1.0, 1.0]
+                    and str(t.get("base")) == pref_base
+                    and int(t["bump"][0]) not in FLAT_BUMP_KEYS):
+                native_wall[want_kind] = (
+                    (int(t["dif"][0]), int(t["dif"][1])),
+                    (int(t["bump"][0]), int(t["bump"][1])),
+                )
+                break
+        if want_kind not in native_wall:
+            for t in m["table"]:
+                if (not t.get("own") and t.get("kind") == want_kind
+                        and t.get("tint") == [1.0, 1.0, 1.0]
+                        and int(t["bump"][0]) not in FLAT_BUMP_KEYS):
+                    native_wall[want_kind] = (
+                        (int(t["dif"][0]), int(t["dif"][1])),
+                        (int(t["bump"][0]), int(t["bump"][1])),
+                    )
+                    break
+
+    wall_swaps = {}
+    for t in m["table"]:
+        if not t.get("own"):
+            continue
+        kind = t.get("kind", "")
+        if kind not in ("plaster", "oldplaster", "concrete"):
+            continue
+        dk = int(t["dif"][0])
+        nm = dif_to_name.get(dk, "")
+        d = dims.get(nm)
+        if not d:
+            continue
+        w, h, cut = d
+        if cut or max(w, h) > 256:
+            continue
+        if WALL_EXCLUDE_RE.search(nm) or not WALL_INCLUDE_RE.search(nm):
+            continue
+        mean = t.get("mean")
+        if not mean or len(mean) < 3:
+            continue
+        target_kind = "concrete" if kind == "concrete" else "plaster"
+        if target_kind not in native_wall:
+            continue
+        # Preserve original building color via linear sRGB-to-linear tint (consts[40..42])
+        tint = tuple(max(0.03, min(1.0, (float(c) / 255.0) ** 2.2)) for c in mean[:3])
+        wall_swaps[dk] = (native_wall[target_kind][0], native_wall[target_kind][1], tint)
+    return wall_swaps
+
+
+def _init_worker(vise_scripts: str, dif_to_info: dict, wall_swaps: dict):
+    global DW, ZDR, DIF_TO_INFO, WALL_SWAPS, DIFFUSE, BUMP, SPECULAR, BUILDING_SHADER, CONST_AT, CONST_LEN
     repo_tools = os.path.dirname(os.path.abspath(__file__))
     if repo_tools not in sys.path:
         sys.path.insert(0, repo_tools)
@@ -112,6 +202,7 @@ def _init_worker(vise_scripts: str, dif_to_info: dict):
     DIFFUSE, BUMP, SPECULAR = L.DIFFUSE, L.BUMP, L.SPECULAR
     BUILDING_SHADER, CONST_AT, CONST_LEN = L.BUILDING_SHADER, L.CONST_AT, L.CONST_LEN
     DIF_TO_INFO = dif_to_info
+    WALL_SWAPS = wall_swaps
 
 
 def _patch_drawable(r, d) -> int:
@@ -127,11 +218,30 @@ def _patch_drawable(r, d) -> int:
         if dif_at is None or bump_at is None:
             continue
         dif_k = struct.unpack_from("<Q", r.sys, dif_at + 8)[0]
+        slot_changed = False
+
+        # Upgrade blurry <=256px pure architectural stucco/concrete walls to crisp native PBR + matched color tint
+        wswap = WALL_SWAPS.get(dif_k)
+        if wswap is not None:
+            (wd_k, wd_h), (wb_k, wb_h), tint = wswap
+            struct.pack_into("<I", r.sys, dif_at - 8, wd_h)
+            struct.pack_into("<Q", r.sys, dif_at + 8, wd_k)
+            struct.pack_into("<I", r.sys, bump_at - 8, wb_h)
+            struct.pack_into("<Q", r.sys, bump_at + 8, wb_k)
+            cptr = r.sp(sh + 8)
+            if cptr is not None and cptr + CONST_AT + CONST_LEN <= len(r.sys):
+                for ci, tv in zip((40, 41, 42), tint):
+                    struct.pack_into("<f", r.sys, cptr + CONST_AT + ci * 4, float(tv))
+                struct.pack_into("<f", r.sys, cptr + CONST_AT + 3 * 4, 1.05)
+                struct.pack_into("<f", r.sys, cptr + CONST_AT + 44 * 4, 0.35)
+                struct.pack_into("<f", r.sys, cptr + CONST_AT + 45 * 4, 0.45)
+            changed += 1
+            continue
+
         info = DIF_TO_INFO.get(dif_k)
         if info is None:
             continue
         (new_k, new_h), target_bumpiness, matte_spec = info
-        slot_changed = False
 
         cur_bump_k = struct.unpack_from("<Q", r.sys, bump_at + 8)[0]
         if cur_bump_k in FLAT_BUMP_KEYS or cur_bump_k != new_k:
@@ -216,14 +326,23 @@ def _patch_file(path: str) -> tuple[int, int, str]:
 
 
 def main():
-    if len(sys.argv) < 4:
-        print("Usage: ls_upgrade_bumps.py <match.json> <VISE scripts> <addon_dir> [addon_dir ...]")
+    args = sys.argv[1:]
+    own_keys_path = ""
+    own_bin_dir = ""
+    if "--upgrade-lowres-walls" in args:
+        idx = args.index("--upgrade-lowres-walls")
+        own_keys_path = args[idx + 1]
+        own_bin_dir = args[idx + 2]
+        args = args[:idx] + args[idx + 3 :]
+    if len(args) < 3:
+        print("Usage: ls_upgrade_bumps.py [--upgrade-lowres-walls <own_keys.json> <own_bin_dir>] <match.json> <VISE scripts> <addon_dir> [addon_dir ...]")
         sys.exit(2)
     t0 = time.time()
-    match_path, vise_scripts = sys.argv[1], sys.argv[2]
-    dirs = sys.argv[3:]
+    match_path, vise_scripts = args[0], args[1]
+    dirs = args[2:]
     dif_to_info, kind_bump = build_maps(match_path)
-    print(f"Loaded {len(dif_to_info)} upgradeable diffuse->PBR mappings across {len(kind_bump)} kinds", flush=True)
+    wall_swaps = build_wall_upgrades(match_path, own_keys_path, own_bin_dir)
+    print(f"Loaded {len(dif_to_info)} diffuse->PBR mappings across {len(kind_bump)} kinds, {len(wall_swaps)} low-res wall upgrades", flush=True)
 
     files = []
     for d in dirs:
@@ -234,7 +353,7 @@ def main():
     files_patched = 0
     slots_patched = 0
     errors = []
-    with ProcessPoolExecutor(max_workers=8, initializer=_init_worker, initargs=(vise_scripts, dif_to_info)) as ex:
+    with ProcessPoolExecutor(max_workers=8, initializer=_init_worker, initargs=(vise_scripts, dif_to_info, wall_swaps)) as ex:
         for fp, sp, err in ex.map(_patch_file, files, chunksize=32):
             files_patched += fp
             slots_patched += sp
