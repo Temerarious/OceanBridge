@@ -665,7 +665,9 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
     static size_t most_objects = 0;
     if (!most_objects) {
         const uint32_t places = native_script_object_places();
-        most_objects = places >= 4000 ? 3500 : 330;
+        // Keep safe headroom below the base title's 4000-slot script object pool so dense
+        // downtown districts never hit the engine's pool-overflow assertion (0x80000003).
+        most_objects = places >= 4000 ? 2200 : 330;
         if (log_) log_("map-builder: the game has %u places for script objects, using at most %zu", places, most_objects);
     }
     const size_t held = spawned_count() + static_cast<size_t>(on_their_way);
