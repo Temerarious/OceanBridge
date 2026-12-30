@@ -82,15 +82,20 @@ void BridgeStreamer::tick() {
         native_keep_vehicle_alive(veh);
     }
 
-    // Calm water simulation on the connected island so pools, rivers, lakes, canals,
+    // Calm water simulation on connected add-on islands (including the tropical island addition
+    // for the online mode of this game's predecessor) so pools, coves, harbors, rivers, lakes,
     // and sheltered coastlines do not undulate like open ocean swells.
     static bool island_water_calmed = false;
     const auto zone_st = compute_population_shift(pos.x, pos.y);
-    if (zone_st.zone == MapZone::SecondIsland) {
-        // Inland lakes, rivers, pools, and canals get near-glass calming; outer coast gets gentle ripples.
-        const bool inland = pos.z > 2.5f || (pos.x > -12600.0f && pos.x < -7800.0f && pos.y > 7600.0f && pos.y < 14600.0f);
-        native_set_calmed_wave_height_scaler(inland ? 0.05f : 0.18f);
-        native_override_ocean_beaufort_scale(inland ? 0.10f : 0.55f);
+    const bool on_tropical_island = (pos.x >= -400.0f && pos.x <= 4000.0f &&
+                                     pos.y >= -12200.0f && pos.y <= -8600.0f);
+    if (zone_st.zone == MapZone::SecondIsland || on_tropical_island) {
+        // Inland lakes, coves, harbors, pools, and canals get near-glass calming; outer coast gets gentle ripples.
+        const bool inland = on_tropical_island
+            ? (pos.z > 2.0f || (pos.x > 1000.0f && pos.x < 2600.0f && pos.y > -10800.0f && pos.y < -9200.0f))
+            : (pos.z > 2.5f || (pos.x > -12600.0f && pos.x < -7800.0f && pos.y > 7600.0f && pos.y < 14600.0f));
+        native_set_calmed_wave_height_scaler(inland ? 0.05f : 0.16f);
+        native_override_ocean_beaufort_scale(inland ? 0.10f : 0.45f);
         island_water_calmed = true;
     } else if (island_water_calmed) {
         native_set_calmed_wave_height_scaler(1.0f);

@@ -57,7 +57,15 @@ GROUPS = 14                                         # materials one donor model 
 
 
 def start(a):
-    global MATCH
+    global MATCH, OFFSET, MOST, SOLID_MOST, BYTES
+    if a.get('offset') is not None:
+        OFFSET = np.array(a['offset'], dtype=float)
+    if a.get('most'):
+        MOST = int(a['most'])
+        if MOST > 20000:
+            BYTES = 3.0e6
+    if a.get('solid_most'):
+        SOLID_MOST = int(a['solid_most'])
     if a.get('match'):
         MATCH = json.load(open(a['match']))
         MATCH['sheets'], MATCH['soft'] = set(MATCH['sheets']), set(MATCH.get('soft', ()))
@@ -855,6 +863,9 @@ def main():
     for a in ('work', 'land', 'tris', 'stock', 'donor-dir', 'donor-typ', 'vise-scripts', 'atlas', 'mould', 'out', 'tmp', 'landtmp'):
         ap.add_argument('--' + a, required=True)
     ap.add_argument('--box', type=float, nargs=4)
+    ap.add_argument('--offset', type=float, nargs=3, default=[-10850.0, 9090.0, 0.0])
+    ap.add_argument('--most', type=int, default=20000)
+    ap.add_argument('--solid-most', type=int, default=40000)
     ap.add_argument('--match')
     ap.add_argument('--open')
     ap.add_argument('--near', default='lsb')

@@ -359,6 +359,7 @@ int MapBuilder::load_all_addons(BridgeSpec& io_bridge_spec) {
     scan_tile_dir(addon_dir_ + L"\\plants", true);
     scan_tile_dir(addon_dir_ + L"\\plants_street", true);
     scan_tile_dir(addon_dir_ + L"\\plants_grass", true);
+    scan_tile_dir(addon_dir_ + L"\\plants_cayo", true);
 
     selected_idx_ = props_.empty() ? -1 : 0;
     if (log_) {
