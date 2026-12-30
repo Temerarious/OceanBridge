@@ -156,6 +156,33 @@ class BuilderTests(unittest.TestCase):
         for kind in ("road", "mud", "dirt", "concrete", "brick", "stone"):
             self.assertIn(kind, ls_own.KEEP_BUMP_KINDS)
 
+    def test_tropical_island_config_and_merge(self):
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import tropical_island as ti
+
+        # Must sit inside the active 24x21 minimap grid (s05..s08, e01..e05)
+        x0, x1, y0, y1 = ti.MINIMAP_GRID_BOUNDS
+        self.assertGreaterEqual(x0, 0)
+        self.assertGreaterEqual(y0, -8)
+        self.assertLessEqual(y1, -4)
+
+        base = {
+            "table": [{"kind": "brick", "own": True, "dif": [1, 2]}],
+            "use": {"villa_brick": 0},
+        }
+        island = {
+            "table": [
+                {"kind": "plaster", "own": False, "dif": [3, 4], "tint": [1.0, 1.0, 1.0]},
+                {"kind": "gravel", "own": False, "dif": [5, 6], "tint": [0.5, 0.5, 0.5]},
+            ],
+            "use": {"villa_brick": 0, "coastal_boulder_01": 0, "unique_wall": 0},
+        }
+        merged, stats = ti.merge_material_tables(base, island)
+        self.assertEqual(stats["reused_packed"], 1)
+        self.assertEqual(stats["rocks_fixed"], 1)
+        self.assertEqual(stats["native_pbr"], 2)
+        self.assertEqual(merged["table"][merged["use"]["coastal_boulder_01"]]["kind"], "gravel")
+
 
 if __name__ == "__main__":
     unittest.main()
