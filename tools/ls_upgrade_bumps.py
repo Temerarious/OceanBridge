@@ -190,9 +190,9 @@ def build_wall_upgrades(match_path: str, own_keys_path: str, own_bin_dir: str) -
         if not mean or len(mean) < 3:
             continue
 
-        # 1) Upgrade ALL predecessor rock/stone/cliff/boulder/scree/blocks textures to native RAGE9 rock/stone PBR!
+        # 1) Upgrade ALL predecessor rock/stone/cliff/boulder/scree/blocks textures to verified native RAGE9 rock/soil PBR!
         if (ROCK_INCLUDE_RE.search(nm) or kind in ("rock", "stone", "gravel", "blocks")) and kind not in ("asphalt", "glass", "fence"):
-            target_kind = "blocks" if kind == "blocks" else ("gravel" if "gravel" in native_wall else "soil")
+            target_kind = "blocks" if kind == "blocks" else "soil"
             if target_kind in native_wall:
                 tint = tuple(max(0.04, min(1.0, (float(c) / 255.0) ** 2.2)) for c in mean[:3])
                 wall_swaps[dk] = (native_wall[target_kind][0], native_wall[target_kind][1], tint)
