@@ -118,7 +118,8 @@ for l in np.unique(lab):
     if not len(t):
         continue
     flat = p["hi"][2] - p["lo"][2] < 0.35
-    s = 2 if p["area"] < 140 else 4
+    # Keep 2 m precision for curved urban ponds/pools (< 15000 m2 and flat) and 4 m for broad rivers
+    s = 2 if (p["area"] < 15000 and flat) else 4
     f = raster(t, s / 4)
     C = {}
     for (x, y), (h, _) in f.items():
@@ -136,21 +137,21 @@ for l in np.unique(lab):
                     G2[k] = (H, p["model"])
 
 # Trim 2 m river/pond/pool edge cells that overhang lower ground (water sticking out past the bank into air).
-for _ in range(4):
+for _ in range(6):
     drop = []
     for (i, j), (H, _m) in G2.items():
         for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             nk = (i + di, j + dj)
-            if nk in G2 and G2[nk][0] >= H - 0.6:
+            if nk in G2 and G2[nk][0] >= H - 0.65:
                 continue
             ny, nx = nk[1] * 2 - Y0, nk[0] * 2 - X0
             if 0 <= ny < A.shape[0] - 2 and 0 <= nx < A.shape[1] - 2:
                 nq_ground = A[ny : ny + 2, nx : nx + 2]
-                if nq_ground.size == 4 and float(nq_ground.min()) < H - 0.45:
-                    # Only trim if this cell itself is exposed above ground near the bank
+                if nq_ground.size == 4 and float(nq_ground.min()) < H - 0.38:
                     cy, cx = j * 2 - Y0, i * 2 - X0
                     cq = A[cy : cy + 2, cx : cx + 2]
-                    if cq.size == 4 and float(cq.max()) < H - 0.05:
+                    # Trim if the cell is exposed above ground (mean below water)
+                    if cq.size == 4 and float(cq.mean()) < H - 0.05:
                         drop.append((i, j))
                         break
     if not drop:
