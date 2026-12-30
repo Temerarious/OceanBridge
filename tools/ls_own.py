@@ -30,9 +30,10 @@ HIGH_DETAIL_RE = re.compile(
 # Material kinds that retain their matched newer-title normal (bump) and micro-detail
 # maps underneath the original diffuse texture (keeping markings & signage intact).
 KEEP_BUMP_KINDS = {
-    'road', 'asphalt', 'tarmac', 'mud', 'dirt', 'earth', 'sand', 'gravel',
-    'grass', 'rock', 'concrete', 'brick', 'stone', 'wood', 'plaster',
-    'roof', 'tile', 'metal',
+    'road', 'asphalt', 'tarmac', 'mud', 'dirt', 'earth', 'soil', 'sand',
+    'gravel', 'grass', 'rock', 'concrete', 'brick', 'stone', 'blocks',
+    'slabs', 'wood', 'planks', 'plaster', 'oldplaster', 'siding',
+    'shutter', 'ribbed', 'roof', 'tile', 'tiles', 'metal',
 }
 
 
