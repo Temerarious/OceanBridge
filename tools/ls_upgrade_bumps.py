@@ -15,6 +15,8 @@ import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 
+HEX_SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
+
 WALL_INCLUDE_RE = re.compile(
     r"wall|stucco|plaster|conc|cement|cinder|facade|render|masonry|bldg|plst",
     re.IGNORECASE,
@@ -139,9 +141,9 @@ def build_wall_upgrades(match_path: str, own_keys_path: str, own_bin_dir: str) -
     dif_to_name = {int(v[0]): k for k, v in ok.items() if isinstance(v, list) and v}
     m = json.load(open(match_path, encoding="utf-8"))
 
-    # Pick native high-res neutral-white plaster (base 148) and concrete (base 133) with non-flat bumps
+    # Pick native high-res neutral-white plaster (base 148), concrete (base 133), and soil (base 42)
     native_wall = {}
-    for want_kind, pref_base in (("plaster", "148"), ("concrete", "133")):
+    for want_kind, pref_base in (("plaster", "148"), ("concrete", "133"), ("soil", "42")):
         for t in m["table"]:
             if (not t.get("own") and t.get("kind") == want_kind
                     and t.get("tint") == [1.0, 1.0, 1.0]
@@ -168,7 +170,7 @@ def build_wall_upgrades(match_path: str, own_keys_path: str, own_bin_dir: str) -
         if not t.get("own"):
             continue
         kind = t.get("kind", "")
-        if kind not in ("plaster", "oldplaster", "concrete"):
+        if kind not in ("plaster", "oldplaster", "concrete", "soil", "gravel"):
             continue
         dk = int(t["dif"][0])
         nm = dif_to_name.get(dk, "")
@@ -178,15 +180,25 @@ def build_wall_upgrades(match_path: str, own_keys_path: str, own_bin_dir: str) -
         w, h, cut = d
         if cut or max(w, h) > 256:
             continue
-        if WALL_EXCLUDE_RE.search(nm) or not WALL_INCLUDE_RE.search(nm):
-            continue
         mean = t.get("mean")
         if not mean or len(mean) < 3:
             continue
-        target_kind = "concrete" if kind == "concrete" else "plaster"
+        if HEX_SHA1_RE.match(nm):
+            # Embedded <=256px model textures: upgrade neutral tiled stucco/plaster (never colorful signage)
+            # and all <=256px concrete/soil/gravel surfaces.
+            sat = (max(mean) - min(mean)) / max(max(mean), 1.0)
+            metres = float(t.get("metres", 0.0))
+            if kind in ("plaster", "oldplaster") and not (sat < 0.30 and metres >= 1.5):
+                continue
+        else:
+            if kind not in ("plaster", "oldplaster", "concrete"):
+                continue
+            if WALL_EXCLUDE_RE.search(nm) or not WALL_INCLUDE_RE.search(nm):
+                continue
+        target_kind = "soil" if kind in ("soil", "gravel") else ("concrete" if kind == "concrete" else "plaster")
         if target_kind not in native_wall:
             continue
-        # Preserve original building color via linear sRGB-to-linear tint (consts[40..42])
+        # Preserve original building/ground color via sRGB-to-linear tint (consts[40..42])
         tint = tuple(max(0.03, min(1.0, (float(c) / 255.0) ** 2.2)) for c in mean[:3])
         wall_swaps[dk] = (native_wall[target_kind][0], native_wall[target_kind][1], tint)
     return wall_swaps
