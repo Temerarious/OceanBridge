@@ -91,11 +91,13 @@ void BridgeStreamer::tick() {
                                      pos.y >= -12200.0f && pos.y <= -8600.0f);
     if (zone_st.zone == MapZone::SecondIsland || on_tropical_island) {
         // Inland lakes, coves, harbors, pools, and canals get near-glass calming; outer coast gets gentle ripples.
+        const bool tropical_harbor = on_tropical_island &&
+            (pos.x >= 1700.0f && pos.x <= 2400.0f && pos.y >= -10250.0f && pos.y <= -9550.0f);
         const bool inland = on_tropical_island
-            ? (pos.z > 2.0f || (pos.x > 1000.0f && pos.x < 2600.0f && pos.y > -10800.0f && pos.y < -9200.0f))
+            ? (pos.z > 2.0f || tropical_harbor || (pos.x > 1000.0f && pos.x < 2600.0f && pos.y > -10800.0f && pos.y < -9200.0f))
             : (pos.z > 2.5f || (pos.x > -12600.0f && pos.x < -7800.0f && pos.y > 7600.0f && pos.y < 14600.0f));
-        native_set_calmed_wave_height_scaler(inland ? 0.05f : 0.16f);
-        native_override_ocean_beaufort_scale(inland ? 0.10f : 0.45f);
+        native_set_calmed_wave_height_scaler(inland ? 0.04f : 0.16f);
+        native_override_ocean_beaufort_scale(inland ? 0.08f : 0.45f);
         island_water_calmed = true;
     } else if (island_water_calmed) {
         native_set_calmed_wave_height_scaler(1.0f);
