@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="logo.png" alt="OceanBridge logo" width="320">
+</p>
+
 # OceanBridge
 
 OceanBridge brings the entirety of this game's predecessor map into the game, across a custom-built ocean bridge over the western waters. The original map stays where it is and stays playable.
