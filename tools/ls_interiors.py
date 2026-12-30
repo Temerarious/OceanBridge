@@ -95,7 +95,10 @@ if __name__ == '__main__':
         T = mat([-q[3], -q[4], -q[5], q[6]])
         leaf = (T @ ((pts.min(0) + pts.max(0)) / 2))[:2]
         way = (R @ (k[-1] - k[0]))[:2]
-        n = np.array([-way[1], way[0]]) / np.linalg.norm(way)
+        wlen = float(np.linalg.norm(way))
+        if wlen < 1e-6:
+            continue
+        n = np.array([-way[1], way[0]]) / wlen
         mid = (R @ k.mean(0))[:2]
         n = n if n @ mid < 0 else -n                         # the room's zero point lies inside
         t = np.arctan2(leaf[0] * n[1] - leaf[1] * n[0], leaf @ n)
