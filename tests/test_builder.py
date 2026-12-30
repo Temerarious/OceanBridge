@@ -1,0 +1,132 @@
+"""Unit tests for OceanBridge End-User Builder (OB-01..OB-06, manifest, warnings)."""
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "builder"))
+import oceanbridge_builder as ob
+
+
+def make_fake_base(root: Path, exe_size: int = 4096, with_data: bool = True) -> Path:
+    d = root / "newer_title"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "game_scarlett_master.exe").write_bytes(b"X" * exe_size)
+    if with_data:
+        (d / "data").mkdir(exist_ok=True)
+    return d
+
+
+def make_fake_older(root: Path, rpf_size: int = 4096) -> Path:
+    d = root / "older_title"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "x64a.rpf").write_bytes(b"R" * rpf_size)
+    (d / "common.rpf").write_bytes(b"C" * rpf_size)
+    return d
+
+
+class BuilderTests(unittest.TestCase):
+    def test_ob01_missing_base_title(self):
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(ob.BuilderError) as ctx:
+                ob.validate_base_title(Path(td) / "missing")
+            self.assertEqual(ctx.exception.code, "OB-01")
+
+    def test_ob02_missing_older_title(self):
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(ob.BuilderError) as ctx:
+                ob.validate_older_title(Path(td) / "missing")
+            self.assertEqual(ctx.exception.code, "OB-02")
+
+    def test_ob03_unsupported_base_layout(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = make_fake_base(Path(td), with_data=False)
+            with self.assertRaises(ob.BuilderError) as ctx:
+                ob.validate_base_title(base)
+            self.assertEqual(ctx.exception.code, "OB-03")
+
+    def test_ob04_disk_space_check(self):
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(ob.BuilderError) as ctx:
+                ob.check_disk_space(Path(td), min_free_gb=9999999.0)
+            self.assertEqual(ctx.exception.code, "OB-04")
+
+    def test_ob05_damaged_archive(self):
+        with tempfile.TemporaryDirectory() as td:
+            older = make_fake_older(Path(td), rpf_size=12)
+            with self.assertRaises(ob.BuilderError) as ctx:
+                ob.validate_older_title(older)
+            self.assertEqual(ctx.exception.code, "OB-05")
+
+    def test_ob06_failed_tool_step(self):
+        with self.assertRaises(ob.BuilderError) as ctx:
+            ob.run_tool_step(
+                [sys.executable, "-c", "import sys; sys.exit(2)"],
+                REPO_ROOT,
+                "Failing step",
+                dry_run=False,
+                report=lambda *_: None,
+            )
+        self.assertEqual(ctx.exception.code, "OB-06")
+
+    def test_dry_run_and_manifest_up_to_date(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            base = make_fake_base(root)
+            older = make_fake_older(root)
+            mod_root = root / "mod_root"
+            mod_root.mkdir()
+
+            events = []
+            cfg = ob.BuildConfig(
+                base_dir=base,
+                older_dir=older,
+                mod_root=mod_root,
+                repo_root=REPO_ROOT,
+                min_free_gb=0.01,
+                dry_run=True,
+            )
+            res = ob.run_builder(cfg, on_progress=lambda p, t, e: events.append((p, t, e)))
+            self.assertEqual(res["status"], "dry_run_ok")
+            self.assertTrue(events and events[-1][0] == 100.0)
+
+            # Simulate installed add-on folders + manifest -> up_to_date skip
+            for sub in ["mods/stream/addon/lsbridge", "mods/stream/addon/lsland",
+                        "mods/stream/addon/lsrest", "plugins/ocean-bridge/addons"]:
+                d = mod_root / sub
+                d.mkdir(parents=True, exist_ok=True)
+                (d / "marker.bin").write_bytes(b"ok")
+            ob.write_manifest(mod_root, res["base_fingerprint"], res["older_fingerprint"])
+            self.assertTrue(ob.is_install_up_to_date(mod_root, res["base_fingerprint"], res["older_fingerprint"]))
+
+            res2 = ob.run_builder(cfg)
+            self.assertEqual(res2["status"], "up_to_date")
+
+    def test_late_replacements_warning(self):
+        with tempfile.TemporaryDirectory() as td:
+            mod_root = Path(td)
+            (mod_root / "vise.log").write_text(
+                "[INFO] [vise-vfs] stream sync: bound=0 addons=7447 late_replacements=34 failures=0\n",
+                encoding="utf-8",
+            )
+            warn = ob.check_late_replacements_warning(mod_root)
+            self.assertIsNotNone(warn)
+            self.assertIn("late_replacements=34", warn)
+
+            (mod_root / "vise.log").write_text(
+                "[INFO] [vise-vfs] stream sync: bound=0 addons=7447 late_replacements=0 failures=0\n",
+                encoding="utf-8",
+            )
+            self.assertIsNone(ob.check_late_replacements_warning(mod_root))
+
+    def test_format_eta(self):
+        self.assertEqual(ob.format_eta(45), "45s left")
+        self.assertEqual(ob.format_eta(125), "2m 05s left")
+        self.assertEqual(ob.format_eta(3665), "1h 01m left")
+
+
+if __name__ == "__main__":
+    unittest.main()

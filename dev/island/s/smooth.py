@@ -3,7 +3,7 @@ Rock, grass and earth change along smooth, uneven lines instead of along whole t
 import sys,os,glob,json,re,numpy as np; from concurrent.futures import ProcessPoolExecutor
 sys.path[:0]=['isle/s','area/s','gnd']; import open_ground as O
 Q=4; CUT=float(os.environ.get('LS_CUT','1.5')); CELL=254; PAD=8; MK=30000
-ROCK=re.compile(r'rock|cliff|scree|ridge|breaker|boulder|stone|shale|eroded|canyon|mntearth|peak'); NOT=re.compile(r'wall|brick|pav|road|tile|concrete|roof|floor|sidewalk|decal|lod$|fence|kerb|build|house|plaster|tarmac|asphalt|cobble|step|door|window|prop_|_wood|metal')
+ROCK=re.compile(r'rock|cliff|scree|ridge|breaker|boulder|stone|shale|eroded|canyon|mntearth|peak|roadcut|dirtscrub'); NOT=re.compile(r'wall|brick|pav|(?!roadcut)road|tile|concrete|roof|floor|sidewalk|decal|fence|kerb|build|house|plaster|tarmac|asphalt|cobble|step|door|window|prop_|_wood|metal')
 def init(out,mf,hf,g):
     global A,ROCKS,G,W,PX,PY; A=out; G=np.array(g); m=json.load(open(mf)); H=json.load(open(hf)); T=m['table']; ROCKS=np.zeros(65536,bool)
     for k,i in m['use'].items():

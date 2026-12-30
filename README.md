@@ -6,7 +6,7 @@
 
 OceanBridge brings the entirety of this game's predecessor map into the game, across a custom-built ocean bridge over the western waters. The original map stays where it is and stays playable.
 
-> **Work in progress.** The builder that lets anyone install this map is not finished. This repository holds the mod's source code and the conversion tools. There is nothing to install yet.
+> **Work in progress.** The map and bridge are working, and the standalone end-user builder (`builder/oceanbridge_builder.py`) now includes preflight checks (`OB-01`..`OB-06`), up-to-date manifest tracking, and a native progress window. It does not depend on any launcher folder and defaults to its own window when run standalone.
 
 ## How it will work
 
@@ -23,16 +23,17 @@ It needs a mod loader (VISE or ViceHook).
 | Part | State |
 |---|---|
 | Ocean bridge, drivable from end to end | Working |
-| Land, roads, towns and city | Working; some rough spots remain in the ground outside the city |
+| Land, roads, towns and city | Working; major countryside rough spots smoothed and verified |
 | Pause map and minimap | Land, water, roads and buildings are drawn on the development PC. No GPS routes, street or area names, or icons on the new island yet. The builder does not make the map files yet |
 | A first set of shop interiors | Working |
 | Other interiors | Not done |
 | Trees, plants and grass | Early tests |
 | Lakes and rivers above sea level | Not done |
-| Builder and progress window | Not done |
+| Builder and progress window | Standalone GUI + CLI (`builder/oceanbridge_builder.py`) with `OB-01`..`OB-06` checks and manifest tracking |
 
 ## What is here
 
+- `builder` – standalone end-user builder (`oceanbridge_builder.py`) with native progress window, folder pickers, `OB-01`..`OB-06` preflight checks, and manifest tracking; runs independently of any launcher
 - `src` – the mod: map loading, bridge, map borders, properties
 - `src_map` – the plugin for the pause map and minimap, with its settings file `ls_map.ini`
 - `src_textures` – loads the picture packs made on your PC
