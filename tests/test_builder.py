@@ -93,13 +93,25 @@ class BuilderTests(unittest.TestCase):
             self.assertEqual(res["status"], "dry_run_ok")
             self.assertTrue(events and events[-1][0] == 100.0)
 
-            # Simulate installed add-on folders + manifest -> up_to_date skip
-            for sub in ["mods/stream/addon/lsbridge", "mods/stream/addon/lsland",
-                        "mods/stream/addon/lsrest", "plugins/ocean-bridge/addons"]:
+            # Simulate installed add-on & base-map override folders + manifest -> up_to_date skip
+            for sub in [
+                "mods/stream/lsopening",
+                "mods/stream/lsmap",
+                "mods/stream/addon/lsbridge",
+                "mods/stream/addon/lsland",
+                "mods/stream/addon/lsrest",
+                "mods/stream/addon/lsmap",
+                "plugins/ocean-bridge/addons",
+            ]:
                 d = mod_root / sub
                 d.mkdir(parents=True, exist_ok=True)
                 (d / "marker.bin").write_bytes(b"ok")
             ob.write_manifest(mod_root, res["base_fingerprint"], res["older_fingerprint"])
+            self.assertTrue(ob.is_install_up_to_date(mod_root, res["base_fingerprint"], res["older_fingerprint"]))
+            # Removing base-map collision opening or minimap must invalidate up_to_date
+            (mod_root / "mods/stream/lsopening/marker.bin").unlink()
+            self.assertFalse(ob.is_install_up_to_date(mod_root, res["base_fingerprint"], res["older_fingerprint"]))
+            (mod_root / "mods/stream/lsopening/marker.bin").write_bytes(b"ok")
             self.assertTrue(ob.is_install_up_to_date(mod_root, res["base_fingerprint"], res["older_fingerprint"]))
 
             res2 = ob.run_builder(cfg)

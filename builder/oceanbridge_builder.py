@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
-BUILDER_VERSION = "0.1.0"
+BUILDER_VERSION = "0.1.5"
 MIN_FREE_GB_DEFAULT = 35.0
 
 
@@ -260,11 +260,14 @@ def is_install_up_to_date(mod_root: Path, base_fp: str, older_fp: str) -> bool:
             data.get("base_fingerprint") != base_fp or
             data.get("older_fingerprint") != older_fp):
         return False
-    # Verify core add-on folders exist and are non-empty
+    # Verify core add-on & base-map override folders exist and are non-empty
     required_dirs = [
+        mod_root / "mods" / "stream" / "lsopening",
+        mod_root / "mods" / "stream" / "lsmap",
         mod_root / "mods" / "stream" / "addon" / "lsbridge",
         mod_root / "mods" / "stream" / "addon" / "lsland",
         mod_root / "mods" / "stream" / "addon" / "lsrest",
+        mod_root / "mods" / "stream" / "addon" / "lsmap",
         plugin_dir(mod_root) / "addons",
     ]
     return all(d.is_dir() and any(d.iterdir()) for d in required_dirs)
@@ -281,11 +284,32 @@ def write_manifest(mod_root: Path, base_fp: str, older_fp: str) -> Path:
         "builder_version": BUILDER_VERSION,
         "base_fingerprint": base_fp,
         "older_fingerprint": older_fp,
+        "components": [
+            "base_access",
+            "bridge",
+            "island",
+            "countryside_smooth",
+            "textures",
+            "minimap",
+        ],
         "built_at": built_at,
         "built_at_utc": built_at,
     }
     mp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return mp
+
+
+def _step_env(cfg: BuildConfig) -> dict[str, str]:
+    env = dict(os.environ)
+    if cfg.base_dir is not None:
+        env["OB_BASE_DIR"] = str(cfg.base_dir)
+    if cfg.older_dir is not None:
+        env["OB_OLDER_DIR"] = str(cfg.older_dir)
+    if cfg.mod_root is not None:
+        env["OB_MOD_ROOT"] = str(cfg.mod_root)
+    if cfg.work_dir is not None:
+        env["OB_WORK_DIR"] = str(cfg.work_dir)
+    return env
 
 
 def run_tool_step(
@@ -294,80 +318,206 @@ def run_tool_step(
     step_label: str,
     dry_run: bool,
     report: Callable[[float, str], None],
+    env: Optional[dict[str, str]] = None,
 ) -> None:
     report(0.1, f"Starting: {step_label}")
     if dry_run:
         report(1.0, f"[dry-run] Would run: {' '.join(cmd)}")
         return
-    proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True)
+    proc = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True)
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout or "").strip()[-400:]
         raise BuilderError(
             "OB-06",
             f"Build step failed: {step_label}",
             f"Command exited with code {proc.returncode}. {tail}",
-            "Check the builder log and ensure both titles and disk space are intact.",
+            "Check the builder log and ensure both titles, OB_REF reference tools, and disk space are intact.",
         )
     report(1.0, f"Finished: {step_label}")
 
 
+def _copy_dir_contents(src: Path, dst: Path) -> None:
+    if not src.is_dir():
+        return
+    dst.mkdir(parents=True, exist_ok=True)
+    for item in src.iterdir():
+        target = dst / item.name
+        if item.is_dir():
+            shutil.copytree(item, target, dirs_exist_ok=True)
+        else:
+            shutil.copy2(item, target)
+
+
 def build_pipeline_steps() -> list[StepSpec]:
     def step_check_tools(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
-        tools_dir = cfg.repo_root / "tools"
-        required_scripts = ["ls_bridge.py", "ls_land.py", "ls_buildings.py", "ls_pictures.py"]
-        missing = [s for s in required_scripts if not (tools_dir / s).is_file()]
+        required_scripts = [
+            cfg.repo_root / "tools" / "ls_bridge.py",
+            cfg.repo_root / "tools" / "ls_opening.py",
+            cfg.repo_root / "tools" / "ls_clear.py",
+            cfg.repo_root / "tools" / "ls_export.py",
+            cfg.repo_root / "tools" / "ls_heights_all.py",
+            cfg.repo_root / "tools" / "ls_land.py",
+            cfg.repo_root / "tools" / "ls_land_all.py",
+            cfg.repo_root / "tools" / "ls_buildings.py",
+            cfg.repo_root / "tools" / "ls_pictures.py",
+            cfg.repo_root / "dev" / "island" / "s" / "smooth.py",
+            cfg.repo_root / "dev" / "island" / "tiles.py",
+            cfg.repo_root / "dev" / "map" / "heights.py",
+            cfg.repo_root / "dev" / "map" / "outline.py",
+            cfg.repo_root / "dev" / "map" / "roads.py",
+            cfg.repo_root / "dev" / "map" / "tiles.py",
+        ]
+        missing = [str(p.relative_to(cfg.repo_root)) for p in required_scripts if not p.is_file()]
         if missing:
             raise BuilderError(
                 "OB-05",
-                "Incomplete builder repository",
-                f"Missing conversion scripts in {tools_dir}: {', '.join(missing)}",
-                "Re-download the complete OceanBridge package.",
+                "Incomplete builder package",
+                f"Missing required generator scripts in {cfg.repo_root}: {', '.join(missing)}",
+                "Re-download the complete OceanBridge release package.",
             )
-        report(1.0, f"Verified {len(required_scripts)} core conversion scripts.")
+        report(1.0, f"Verified all {len(required_scripts)} map, island, bridge, and minimap generator scripts.")
 
     def step_export(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
         py = sys.executable
+        env = _step_env(cfg)
         run_tool_step(
             [py, str(cfg.repo_root / "tools" / "ls_export.py"), "--older", str(cfg.older_dir)],
             cfg.repo_root,
             "Export predecessor map geometry & metadata",
             cfg.dry_run,
-            report,
+            lambda f, m: report(f * 0.6, m),
+            env=env,
         )
+        run_tool_step(
+            [py, str(cfg.repo_root / "tools" / "ls_heights_all.py")],
+            cfg.repo_root,
+            "Generate combined island heightfield data",
+            cfg.dry_run,
+            lambda f, m: report(0.6 + f * 0.4, m),
+            env=env,
+        )
+
+    def step_base_access_and_bridge(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
+        assert cfg.work_dir is not None and cfg.mod_root is not None
+        py = sys.executable
+        env = _step_env(cfg)
+        opening_out = cfg.mod_root / "mods" / "stream" / "lsopening"
+        run_tool_step(
+            [py, str(cfg.repo_root / "tools" / "ls_opening.py"), str(cfg.work_dir), "write"],
+            cfg.repo_root,
+            "Patch local base-map deck & collision openings for bridge access",
+            cfg.dry_run,
+            lambda f, m: report(f * 0.35, m),
+            env=env,
+        )
+        run_tool_step(
+            [py, str(cfg.repo_root / "tools" / "ls_clear.py"), str(cfg.work_dir / "zm" / "map"), str(opening_out)],
+            cfg.repo_root,
+            "Clear obstructing freeway props at bridge ramp mouth",
+            cfg.dry_run,
+            lambda f, m: report(0.35 + f * 0.25, m),
+            env=env,
+        )
+        run_tool_step(
+            [py, str(cfg.repo_root / "tools" / "ls_bridge.py"), "build", str(cfg.work_dir)],
+            cfg.repo_root,
+            "Build ocean highway bridge deck, ramps, and piers",
+            cfg.dry_run,
+            lambda f, m: report(0.60 + f * 0.40, m),
+            env=env,
+        )
+        if not cfg.dry_run:
+            _copy_dir_contents(cfg.work_dir / "opening", opening_out)
 
     def step_land(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
         py = sys.executable
+        env = _step_env(cfg)
         run_tool_step(
             [py, str(cfg.repo_root / "tools" / "ls_land_all.py")],
             cfg.repo_root,
             "Build island terrain & collision tiles",
             cfg.dry_run,
             report,
+            env=env,
         )
 
-    def step_structures(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
+    def step_island_and_smooth(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
+        assert cfg.work_dir is not None
         py = sys.executable
+        env = _step_env(cfg)
         run_tool_step(
             [py, str(cfg.repo_root / "tools" / "ls_buildings.py"), "--grouped"],
             cfg.repo_root,
-            "Build roads, towns, city, and bridge structures",
+            "Build updated island roads, towns, city, and interiors",
             cfg.dry_run,
-            report,
+            lambda f, m: report(f * 0.65, m),
+            env=env,
+        )
+        run_tool_step(
+            [py, str(cfg.repo_root / "dev" / "island" / "tiles.py"), str(cfg.work_dir / "island")],
+            cfg.repo_root,
+            "Apply countryside terrain smoothing & finalize island tiles",
+            cfg.dry_run,
+            lambda f, m: report(0.65 + f * 0.35, m),
+            env=env,
         )
 
-    def step_textures_and_map(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
+    def step_textures(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
         py = sys.executable
+        env = _step_env(cfg)
         run_tool_step(
             [py, str(cfg.repo_root / "tools" / "ls_pictures.py")],
             cfg.repo_root,
-            "Build local texture packs & pause map tiles",
+            "Build local island & bridge texture packs",
             cfg.dry_run,
             report,
+            env=env,
         )
+
+    def step_minimap(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
+        assert cfg.work_dir is not None and cfg.mod_root is not None
+        py = sys.executable
+        env = _step_env(cfg)
+        map_out = cfg.work_dir / "map"
+        run_tool_step(
+            [py, str(cfg.repo_root / "dev" / "map" / "heights.py")],
+            cfg.repo_root,
+            "Extract predecessor heightmap for pause map & minimap",
+            cfg.dry_run,
+            lambda f, m: report(f * 0.2, m),
+            env=env,
+        )
+        run_tool_step(
+            [py, str(cfg.repo_root / "dev" / "map" / "outline.py")],
+            cfg.repo_root,
+            "Trace island coastline outline for pause map",
+            cfg.dry_run,
+            lambda f, m: report(0.2 + f * 0.2, m),
+            env=env,
+        )
+        run_tool_step(
+            [py, str(cfg.repo_root / "dev" / "map" / "roads.py")],
+            cfg.repo_root,
+            "Extract island road network for pause map & minimap",
+            cfg.dry_run,
+            lambda f, m: report(0.4 + f * 0.2, m),
+            env=env,
+        )
+        run_tool_step(
+            [py, str(cfg.repo_root / "dev" / "map" / "tiles.py"), str(map_out), "whole"],
+            cfg.repo_root,
+            "Render pause map & minimap tiles (new island + bridge crossing)",
+            cfg.dry_run,
+            lambda f, m: report(0.6 + f * 0.4, m),
+            env=env,
+        )
+        if not cfg.dry_run:
+            _copy_dir_contents(map_out / "new", cfg.mod_root / "mods" / "stream" / "addon" / "lsmap")
+            _copy_dir_contents(map_out / "replace", cfg.mod_root / "mods" / "stream" / "lsmap")
 
     def step_verify_install(cfg: BuildConfig, report: Callable[[float, str], None]) -> None:
         assert cfg.mod_root is not None
-        report(0.5, "Checking installed files and writing manifest...")
+        report(0.5, "Checking base-map overrides, bridge, island, minimap, and writing manifest...")
         if not cfg.dry_run:
             base_fp = validate_base_title(cfg.base_dir)
             older_fp = validate_older_title(cfg.older_dir)
@@ -379,12 +529,14 @@ def build_pipeline_steps() -> list[StepSpec]:
             report(1.0, "Installation verified. If shaders rebuild on first start, restart once afterward.")
 
     return [
-        StepSpec("tools", "Verify builder scripts", 5.0, step_check_tools),
-        StepSpec("export", "Export predecessor geometry", 20.0, step_export),
-        StepSpec("land", "Build island terrain", 20.0, step_land),
-        StepSpec("structures", "Build bridge, roads, and city", 35.0, step_structures),
-        StepSpec("textures", "Build textures & pause map", 15.0, step_textures_and_map),
-        StepSpec("verify", "Finalize & verify installation", 5.0, step_verify_install),
+        StepSpec("tools", "Verify generator scripts", 4.0, step_check_tools),
+        StepSpec("export", "Export predecessor map & heights", 16.0, step_export),
+        StepSpec("base_access", "Patch base-map collision & build bridge", 14.0, step_base_access_and_bridge),
+        StepSpec("land", "Build island terrain", 18.0, step_land),
+        StepSpec("island", "Build updated island & smooth terrain", 24.0, step_island_and_smooth),
+        StepSpec("textures", "Build local texture packs", 10.0, step_textures),
+        StepSpec("minimap", "Build pause map & minimap", 10.0, step_minimap),
+        StepSpec("verify", "Finalize & verify installation", 4.0, step_verify_install),
     ]
 
 
