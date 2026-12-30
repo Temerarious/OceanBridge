@@ -8,6 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(gta6-ocean-bridge MODULE
     src/plugin.cpp
     src/boundary_patch.cpp
+    src/path_injector.cpp
     src/bridge_streamer.cpp
     src/loader_bridge.cpp
     src/map_builder.cpp

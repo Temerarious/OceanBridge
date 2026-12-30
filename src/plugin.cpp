@@ -7,6 +7,7 @@
 //  3. In-game Dynamic Map Builder (Keyboard Numpad + Controller + cmd.txt) with non-destructive JSON add-on saving
 
 #include "boundary_patch.hpp"
+#include "path_injector.hpp"
 #include "bridge_math.hpp"
 #include "bridge_streamer.hpp"
 #include "island_hub.hpp"
@@ -372,6 +373,7 @@ void shutdown_mod() {
     g_properties.shutdown();
     g_builder.shutdown();
     g_streamer.shutdown();
+    path_injector_restore(logf);
     boundary_patch_restore(logf);
     std::lock_guard<std::mutex> lk(g_log_mx);
     if (g_log_file) {
@@ -383,8 +385,9 @@ void shutdown_mod() {
 void tick_mod() {
     if (g_stopping.load(std::memory_order_acquire)) return;
     if (!boundary_patch_active()) boundary_patch_apply(logf, g_bound_cfg);
-    static bool g_path_probed = false;
-    if (!g_path_probed) g_path_probed = boundary_dump_path_region(logf);
+    if (!path_injector_active() && !g_data_dir.empty()) {
+        path_injector_apply(logf, g_data_dir + L"\\ls_paths.bin");
+    }
 
     g_streamer.tick();
 
