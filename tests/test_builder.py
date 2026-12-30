@@ -283,6 +283,54 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(int(out[20, 11, 0]), 255)
         self.assertEqual(int(out[20, 12, 0]), 0)
 
+    def test_smooth_road_and_sidewalk_bumps_levels_spikes_only(self):
+        import numpy as np
+
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import smooth_roads_and_seams as srs
+
+        z = np.full((24, 24), 10.0, dtype=np.float32)
+        kind = np.full((24, 24), 2, dtype=np.uint8)  # paved sidewalk
+        z[12, 12] = 12.5  # sharp 2.5 m raised sidewalk bump!
+        kind[4, 4] = 0
+        z[4, 4] = 12.5    # natural unpaved terrain bump: must remain untouched
+
+        z_sm, stats = srs.smooth_road_and_sidewalk_bumps(z, kind, passes=6, bump_thresh_m=0.14)
+        self.assertGreater(stats["before_bumps"], 0)
+        self.assertLess(float(z_sm[12, 12]), 10.8)
+        self.assertAlmostEqual(float(z_sm[4, 4]), 12.5, places=3)
+
+    def test_ground_type_atlas_classifies_all_surfaces(self):
+        import numpy as np
+
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import ground_type_atlas as gta
+
+        z = np.full((6, 6), 12.0, dtype=np.float32)
+        z[:, 0] = -15.0  # Open Ocean
+        z[:, 1] = -2.0   # Calm Inland/Harbor Water
+        z[:, 4] = 2.0    # Coastal Beach Sand
+        kind = np.zeros((6, 6), dtype=np.uint8)
+        kind[:, 2] = 1   # Asphalt Road
+        kind[:, 3] = 2   # Concrete Sidewalk
+        kind[:, 4] = 3   # Sand
+
+        cls, summary = gta.classify_island_ground(z, kind, x0=0, y0=0)
+        self.assertEqual(int(cls[3, 0]), 0)
+        self.assertEqual(int(cls[3, 1]), 1)
+        self.assertEqual(int(cls[3, 2]), 2)
+        self.assertEqual(int(cls[3, 3]), 3)
+        self.assertEqual(int(cls[3, 4]), 8)
+        self.assertIn("Lush Grass/Meadow", summary)
+
+    def test_rock_include_regex_matches_boulders_and_cliffs(self):
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import ls_upgrade_bumps as ub
+
+        for name in ("cs_cliff_rock_01", "mnt_boulder_granite", "canyon_scree_slate"):
+            self.assertIsNotNone(ub.ROCK_INCLUDE_RE.search(name))
+        self.assertIsNone(ub.ROCK_INCLUDE_RE.search("dt_storefront_sign_01"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,11 @@ from concurrent.futures import ProcessPoolExecutor
 
 HEX_SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
 
+ROCK_INCLUDE_RE = re.compile(
+    r"rock|stone|cliff|boulder|granite|slate|crag|cobble|pebble|rubble|quarry|canyon|mountain|mnt|scree|shale|gravel",
+    re.IGNORECASE,
+)
+
 WALL_INCLUDE_RE = re.compile(
     r"wall|stucco|plaster|conc|cement|cinder|facade|render|masonry|bldg|plst",
     re.IGNORECASE,
@@ -150,12 +155,15 @@ def build_wall_upgrades(match_path: str, own_keys_path: str, own_bin_dir: str) -
         ("planks", "175"),
         ("ribbed", "95"),
         ("brick", "192"),
+        ("blocks", ""),
+        ("gravel", ""),
     ):
         for t in m["table"]:
             if (not t.get("own") and t.get("kind") == want_kind
-                    and t.get("tint") == [1.0, 1.0, 1.0]
-                    and str(t.get("base")) == pref_base
+                    and (not pref_base or str(t.get("base")) == pref_base)
                     and int(t["bump"][0]) not in FLAT_BUMP_KEYS):
+                if want_kind in ("plaster", "concrete", "soil", "planks", "ribbed", "brick") and t.get("tint") != [1.0, 1.0, 1.0]:
+                    continue
                 native_wall[want_kind] = (
                     (int(t["dif"][0]), int(t["dif"][1])),
                     (int(t["bump"][0]), int(t["bump"][1])),
@@ -164,7 +172,6 @@ def build_wall_upgrades(match_path: str, own_keys_path: str, own_bin_dir: str) -
         if want_kind not in native_wall:
             for t in m["table"]:
                 if (not t.get("own") and t.get("kind") == want_kind
-                        and t.get("tint") == [1.0, 1.0, 1.0]
                         and int(t["bump"][0]) not in FLAT_BUMP_KEYS):
                     native_wall[want_kind] = (
                         (int(t["dif"][0]), int(t["dif"][1])),
@@ -177,18 +184,27 @@ def build_wall_upgrades(match_path: str, own_keys_path: str, own_bin_dir: str) -
         if not t.get("own"):
             continue
         kind = t.get("kind", "")
-        if kind not in ("plaster", "oldplaster", "concrete", "soil", "gravel", "planks", "siding", "ribbed", "brick"):
-            continue
         dk = int(t["dif"][0])
         nm = dif_to_name.get(dk, "")
+        mean = t.get("mean")
+        if not mean or len(mean) < 3:
+            continue
+
+        # 1) Upgrade ALL predecessor rock/stone/cliff/boulder/scree/blocks textures to native RAGE9 rock/stone PBR!
+        if (ROCK_INCLUDE_RE.search(nm) or kind in ("rock", "stone", "gravel", "blocks")) and kind not in ("asphalt", "glass", "fence"):
+            target_kind = "blocks" if kind == "blocks" else ("gravel" if "gravel" in native_wall else "soil")
+            if target_kind in native_wall:
+                tint = tuple(max(0.04, min(1.0, (float(c) / 255.0) ** 2.2)) for c in mean[:3])
+                wall_swaps[dk] = (native_wall[target_kind][0], native_wall[target_kind][1], tint)
+                continue
+
+        if kind not in ("plaster", "oldplaster", "concrete", "soil", "gravel", "planks", "siding", "ribbed", "brick"):
+            continue
         d = dims.get(nm)
         if not d:
             continue
         w, h, cut = d
         if cut or max(w, h) > 256:
-            continue
-        mean = t.get("mean")
-        if not mean or len(mean) < 3:
             continue
         if HEX_SHA1_RE.match(nm):
             # Embedded <=256px model textures: upgrade neutral tiled stucco/plaster (never colorful signage)
