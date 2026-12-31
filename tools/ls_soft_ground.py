@@ -472,6 +472,14 @@ def corners_of(f):
     return raw, *parts_of(ZDR, D, raw, f, FILES[f])
 
 
+def misfit(f):
+    """what is wrong with a piece, if its record does not fit it"""
+    try:
+        corners_of(f)
+    except Exception as e:
+        return f'{f}: {type(e).__name__} {e}'
+
+
 def is_soil(was):
     """whether an old part mostly showed soil: {(key, name): area}"""
     return sum(v for k, v in was.items() if layer_soil(k[1])) >= .3 * sum(was.values()) if was else False
@@ -642,6 +650,9 @@ def main(settings, *more):
             blocks = [(s, p) for f in glob.glob(a['blocks'] + '/blocks_c*.json') for v in json.load(open(f)).values() for s, _, p in v]
             pickle.dump([m for ms in ex.map(bound, blocks, chunksize=32) for m in ms], open(known, 'wb'))
         jobs = list({c['at']: c for box in boxes for c in cells(pickle.load(open(known, 'rb')), files, box)}.values())
+        wrong = [w for w in ex.map(misfit, sorted({f for c in jobs for f in c['files']}), chunksize=8) if w]
+        if wrong:                                   # before anything is written: half a job leaves holes
+            sys.exit('nothing done, these do not fit their record:\n' + '\n'.join(wrong))
         shutil.rmtree(a['tmp'], ignore_errors=True)
         os.makedirs(a['tmp'])
         for old in ex.map(first, jobs):

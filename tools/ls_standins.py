@@ -37,6 +37,8 @@ def parts_of(ZDR, D, raw, f, groups):
     assert len(ptr) == len(groups), f
     out = []
     for p, (place, parts) in zip(ptr, groups):
+        if place is None:                           # stands nowhere: nothing is known of its parts
+            continue
         parts = iter(parts)
         for m in next((x for x in ZDR.Drawable(r, p).lods if x), []):
             for g in m.geometries:
@@ -46,8 +48,7 @@ def parts_of(ZDR, D, raw, f, groups):
                 if len(t) < 2 or pos is None:
                     continue
                 was = next(parts)[1]
-                if place is not None:
-                    out.append((was, span, (D.positions(r.gfx, g.vb.data, D._vertices(g), pos) + place)[t]))
+                out.append((was, span, (D.positions(r.gfx, g.vb.data, D._vertices(g), pos) + place)[t]))
     return r, out
 
 
