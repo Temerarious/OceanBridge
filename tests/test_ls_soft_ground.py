@@ -62,6 +62,17 @@ class Soils(unittest.TestCase):
         self.assertEqual(len(G.by_kind(p, t[:1])[1]), 1)
         self.assertEqual(G.by_kind(p, t[:0])[1], [])
 
+    def test_only_what_can_lie_at_a_place(self):
+        rng = np.random.default_rng(3)
+        t = rng.random((3000, 1, 3)) * [90, 90, 6] + rng.random((3000, 3, 3)) * 7
+        p = rng.random((60, 3)) * [30, 90, 6] + [40, 0, 2]
+        few = G.over_places(t, p)
+        self.assertLess(len(few), len(t))
+        a, b = G.Finder(t, 2.0).on(p, .35), G.Finder(few, 2.0).on(p, .35)
+        self.assertTrue(((a[0] >= 0) == (b[0] >= 0)).all())
+        self.assertTrue((a[0] >= 0).any())
+        self.assertEqual(len(G.over_places(t, p[:0])), 0)
+
     def test_a_trace_takes_no_place(self):
         n = 400
         p = np.zeros((3 * n, 9 + G.K))

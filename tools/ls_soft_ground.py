@@ -554,6 +554,22 @@ def first(cell):
     return old
 
 
+def over_places(tris, places, size=2.0, off=.6):
+    """only the triangles that can lie at one of the places: the rest would take more memory than there is"""
+    if not len(tris) or not len(places):
+        return tris[:0]
+    at = places[:, :2].min(0) - size
+    n = np.ceil((places[:, :2].max(0) - at) / size).astype(int) + 2
+    grid = np.zeros(n + 1, np.int64)
+    i, k = (np.floor((places[:, a] - at[a]) / size).astype(int) + 1 for a in (0, 1))
+    np.add.at(grid, (i, k), 1)
+    grid = grid.cumsum(0).cumsum(1)                 # how many places lie in a box: four look-ups
+    lo = np.clip(np.floor((tris[:, :, :2].min(1) - off - at) / size).astype(int), 0, n)
+    hi = np.clip(np.floor((tris[:, :, :2].max(1) + off - at) / size).astype(int) + 1, 0, n)
+    count = grid[hi[:, 0], hi[:, 1]] - grid[lo[:, 0], hi[:, 1]] - grid[hi[:, 0], lo[:, 1]] + grid[lo[:, 0], lo[:, 1]]
+    return tris[(count > 0) & (tris[:, :, 2].min(1) < places[:, 2].max() + off) & (tris[:, :, 2].max(1) > places[:, 2].min() - off)]
+
+
 def drawn_near(cell):
     """what the finished pieces still show in and round a cell, city and bridge as well: corners in the map"""
     x, y = ((v + .5) * CELL for v in cell['at'])
@@ -624,7 +640,7 @@ def one(cell):
         c, flat = t.mean(1), land[tris].mean(1)
         free = np.flatnonzero(~keep & (c[:, 2] > SEA) & (flat - c[:, 2] < OVER))
         if len(free):
-            keep[free] = Finder(drawn_near(cell)).on(c[free], .35)[0] < 0
+            keep[free] = Finder(over_places(drawn_near(cell), c[free]), 2.0).on(c[free], .35)[0] < 0
     if not keep.any():
         return out
     point, tris = rim(point, tris, keep, land)
