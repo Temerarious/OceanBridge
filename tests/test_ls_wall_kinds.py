@@ -15,6 +15,11 @@ class Kinds(unittest.TestCase):
             self.assertEqual(W.kind_of(name, {}), kind, name)
         self.assertEqual(W.kind_of("f_concrete_roof", {"f_concrete_roof": "concrete"}), "concrete")
 
+    def test_things_that_are_no_walls(self):
+        for name, kind in (("x_railtracks_01", "soil"), ("a_roof07", "concrete"), ("y_metroof1", "ribbed"), ("prop_pipes_03", "metal"), ("b_window_0004", "glass"),
+                           ("im_doors06", None), ("x_drips_0002", None)):
+            self.assertEqual(W.other_kind(name), kind, name)
+
     def test_walls_beside_each_other_differ_and_one_wall_stays_the_same(self):
         mats = [dict(mean=[230, 230, 230])] * 209
         got = {n: W.choose(n, "stucco", W.linear([150, 140, 120]), mats)[1] for n in (f"wall_{i}" for i in range(40))}

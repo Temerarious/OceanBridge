@@ -29,7 +29,8 @@ MATT = (0x0484AE37E87F206E, 4276157906)
 KINDS = {
     'stucco': ((130, 141, 146, 164, 170, 113, 104, 147), 3.0, True), 'concrete': ((133, 103, 76, 130), 3.5, True),
     'panels': ((121, 166, 132), 3.2, True), 'brick': ((192,), 3.0, True), 'blocks': ((90,), 3.0, True),
-    'ribbed': ((95, 159), 3.0, False), 'metal': ((70, 85, 48), 3.0, False), 'planks': ((175, 176, 184, 172), 3.2, True)}
+    'ribbed': ((95, 159), 3.0, False), 'metal': ((70, 85, 48), 3.0, False), 'planks': ((175, 176, 184, 172), 3.2, True),
+    'soil': ((42,), 3.0, True), 'glass': ((4,), 3.0, False)}
 WRONG = {105, 119, 139, 144}                                  # made for one building or one small thing: never on a wall
 GLASS = 4
 PLAIN = {'stucco', 'concrete', 'brick', 'blocks', 'ribbed'}
@@ -40,6 +41,12 @@ NAME = (('win(?!g)|glass|glaz', None), ('gutter|tram_|trailer', 'metal'), ('taxi
         ('corr|corug|metalpanel|shutter|metalroof', 'ribbed'), ('metal|girder|steel|container|_hull|_ship', 'metal'), ('wood|plank|timber|jetty', 'planks'),
         ('tile|marble|granite', 'panels'), ('conc|bridge|dockwall|seawall|storm_?drain|riverchan|rivchan|_fw_|freeway|belly|kerb|cement|coastwal|pillar', 'concrete'),
         ('wall|plaster|stucco|paint|render', 'stucco'))
+# things that are no walls but got a wall's sheet or window glass
+OTHER = (('door|interior|drip|stain|curtain|sign', None), ('win(?!g)|solar', 'glass'), ('riverbed|track|gravel|dirt|mud|sand|soil', 'soil'), ('cons_ply', 'planks'),
+         ('metroof|metalroof|lumberr|corig|portacabin', 'ribbed'),
+         ('nonslip|pipe|refinery|satellite|aircon|irrigation|_trans_|sub_frame|gangwalk|beam|scafco|underroof|rust|conveyor', 'metal'),
+         ('roof|patch|pav|court|steps|ledge|drain|_con_', 'concrete'))
+CLEAR = .85                                                   # a part counts as matched when one old picture holds this much of it
 SEEN = json.load(open(HERE + '/ls_wall_kinds.json')) if os.path.exists(HERE + '/ls_wall_kinds.json') else {}
 
 
@@ -50,6 +57,11 @@ def kind_of(name, seen=SEEN):
     if GROUND.search(name):
         return None
     return next((k for w, k in NAME if re.search(w, name)), None)
+
+
+def other_kind(name):
+    """the same for what is no wall"""
+    return next((k for w, k in OTHER if re.search(w, name)), None)
 
 
 def linear(c):
@@ -151,7 +163,13 @@ def one(f):
                     continue
                 assert ZDR.u64(r.sys, rec[DIFFUSE] + 8) == picture, f'{f}: the matches are older than the file'
                 key, name = max(old, key=old.get) if old else (f, f)     # cut triangles have no match
+                if old and old[key, name] < CLEAR * sum(old.values()):
+                    continue
                 now, kind = BY.get(picture), kind_of(name) if old else None
+                rescued = kind is None and old and now in WRONG | {GLASS} and other_kind(name)
+                if rescued == 'glass' and now == GLASS:
+                    continue
+                kind = kind or rescued or None
                 if now is None:                                      # a picture of the old map: only plain walls, the rest shows windows, signs, paint
                     tri = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
                     size = np.linalg.norm(tri, axis=1)
@@ -159,12 +177,12 @@ def one(f):
                         continue
                 if kind is None and now in WRONG:
                     kind = 'concrete'
-                if kind is None or now == GLASS and not DARK.search(name) and (key in MATCH['sheets'] or name not in SEEN and kind != 'concrete'):
+                if kind is None or now == GLASS and not rescued and not DARK.search(name) and (key in MATCH['sheets'] or name not in SEEN and kind != 'concrete'):
                     continue
                 at = r.sp(h + 8) + 8
                 q = list(struct.unpack_from('<60f', r.sys, at))
                 colour = MATCH['colours'].get(key)
-                want = linear(MATS[now]['mean']) * q[40:43] if now is not None and (key in MATCH['sheets'] or colour is None) else linear(colour)
+                want = linear(MATS[now]['mean']) * q[40:43] if now is not None and (colour is None or key in MATCH['sheets'] and not (rescued and now == GLASS)) else linear(colour)
                 kind, i = choose(name, kind, want, MATS)
                 new, metres, dull = MATS[i], *KINDS[kind][1:]
                 slot = next((x for x in g.slots if x[0] == 28), None)
