@@ -581,7 +581,8 @@ def one(cell):
     mine = (c[:, 0] >= x) & (c[:, 0] < x + CELL) & (c[:, 1] >= y) & (c[:, 1] < y + CELL)
     tris = tris[mine]
     out['made'], out['tris'] = float(np.linalg.norm(n[mine], axis=1).sum() / 2), len(tris)
-    todo, k = by_kind(point, tris), 0
+    point, todo = by_kind(point, tris)
+    k = 0
     while todo:
         q = todo.pop()
         used, inv = np.unique(q, return_inverse=True)
@@ -675,31 +676,54 @@ def main(settings, *more):
         register(a, rows, {j['name'] for j in jobs})
 
 
-def by_kind(point, tris, most=6, least=.004):
-    """the triangles in lists that need no more than four kinds each, as a piece has no more: always the four that serve most of what is left. What needs rare mixtures goes where it loses least"""
+def by_kind(point, tris, most=5, least=.01, rounds=8):
+    """(points, triangles in lists that need no more than four kinds each, as a piece has no more): always the four that serve most of what is left.
+
+    Rare mixtures give up a kind for one like it. That happens at the points, before anything is parted: so the pieces show the same where they meet"""
     if not len(tris):
-        return []
-    share = point[:, 6:6 + K]
-    need = ((share > .02)[tris].any(1) << np.arange(K)).sum(1)
+        return point, []
+    point = point.copy()
+    share = point[:, 6:6 + K]                       # a view: what changes here changes the points
+    share[share <= .02] = 0                         # a trace of everything would take the place of what really lies there
+    share /= np.maximum(share.sum(1, keepdims=True), 1e-9)
     size = np.linalg.norm(np.cross(point[tris[:, 1], :3] - point[tris[:, 0], :3], point[tris[:, 2], :3] - point[tris[:, 0], :3]), axis=1) + 1e-9
-    sets, which = np.unique(need, return_inverse=True)
-    area = np.bincount(which.reshape(-1), size)
     fours = np.array([sum(1 << k for k in c) for c in itertools.combinations(range(K), 4)])
-    serves = (sets[None] & ~fours[:, None]) == 0
-    left, chosen, of = area.copy(), [], np.full(len(sets), -1)
+    has = (fours[:, None] >> np.arange(K) & 1).astype(bool)
+
+    def needs():
+        sets, which = np.unique(((share > 0)[tris].any(1) << np.arange(K)).sum(1), return_inverse=True)
+        return sets, which.reshape(-1), (sets[None] & ~fours[:, None]) == 0
+
+    sets, which, serves = needs()
+    left, chosen = np.bincount(which, size), []
+    whole = left.sum()
     while len(chosen) < most and left.sum() > 0:
         gain = serves @ left
-        if not gain.max() > 0 or chosen and gain.max() < least * area.sum():
+        if not gain.max() > 0 or chosen and gain.max() < least * whole:
             break
         chosen.append(int(gain.argmax()))
-        now = serves[chosen[-1]] & (of < 0)
-        of[now], left[now] = len(chosen) - 1, 0
-    chosen = chosen or [0]
-    has = np.array([[fours[c] >> k & 1 for k in range(K)] for c in chosen])
-    for i in np.flatnonzero(of < 0):
-        of[i] = (share[tris[which.reshape(-1) == i]].sum((0, 1)) @ has.T).argmax()
-    of = of[which.reshape(-1)]
-    return [tris[of == i] for i in range(len(chosen)) if (of == i).any()]
+        left[serves[chosen[-1]]] = 0
+    chosen = chosen or [int((has @ share[tris].sum((0, 1))).argmax())]
+    like = [palette({s: 1.0 for s, on in zip(SOILS, has[c]) if on}) for c in chosen]
+    turns = np.zeros((len(chosen), K, K))           # what each kind becomes in each of the chosen fours
+    for n, (use, to) in enumerate(like):
+        for k, s in enumerate(SOILS):
+            turns[n, k, SOILS.index(use[to[s]])] = 1
+    often = has[chosen].sum(0)
+    for turn_ in itertools.count():
+        lost = np.flatnonzero(~serves[chosen].any(0)[which])
+        if not len(lost):
+            break
+        best = (share[tris[lost]].sum(1) @ has[chosen].T).argmax(1)
+        at, first = np.unique(tris[lost].reshape(-1), return_index=True)
+        if turn_ < rounds:
+            share[at] = np.einsum('ij,ijk->ik', share[at], turns[np.repeat(best, 3)[first]])
+        else:                                       # neighbours that keep undoing each other's choice: one kind there, the one that goes with most
+            total = share[tris[lost]].sum(1) if turn_ < 5 * rounds else np.ones((len(lost), K))        # at last the same one everywhere: that comes to an end
+            share[at] = np.eye(K)[((often + .5 * total) * (total > 0)).argmax(1)][np.repeat(np.arange(len(lost)), 3)[first]]
+        sets, which, serves = needs()
+    of = serves[chosen].argmax(0)[which]
+    return point, [tris[of == i] for i in range(len(chosen)) if (of == i).any()]
 
 
 def shared(pieces, alone, most=16):

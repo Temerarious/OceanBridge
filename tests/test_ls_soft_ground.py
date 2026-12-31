@@ -53,12 +53,26 @@ class Soils(unittest.TestCase):
         for i, soil in enumerate(('green', 'dry', 'dirt', 'stone', 'sand', 'crag', 'concrete', 'tarmac', 'concrete')):
             p[i, 6 + G.SOILS.index(soil)] = 1
         t = np.array([[0, 1, 3], [1, 4, 3], [1, 2, 4], [3, 4, 6], [4, 7, 6], [4, 5, 7], [5, 8, 7]])
-        got = G.by_kind(p, t)
-        self.assertEqual(sorted(map(tuple, np.concatenate(got).tolist())), sorted(map(tuple, t.tolist())))
-        for q in got:
-            self.assertLessEqual((p[:, 6:6 + G.K][q].sum((0, 1)) > 0).sum(), 4)
-        self.assertEqual(len(G.by_kind(p, t[:1])), 1)
-        self.assertEqual(G.by_kind(p, t[:0]), [])
+        for most in (6, 1):
+            q, got = G.by_kind(p, t, most)
+            self.assertEqual(sorted(map(tuple, np.concatenate(got).tolist())), sorted(map(tuple, t.tolist())))
+            for part in got:
+                self.assertLessEqual((q[:, 6:6 + G.K][part].sum((0, 1)) > 0).sum(), 4)
+            self.assertTrue(np.allclose(q[:, 6:6 + G.K].sum(1), 1))
+        self.assertEqual(len(G.by_kind(p, t[:1])[1]), 1)
+        self.assertEqual(G.by_kind(p, t[:0])[1], [])
+
+    def test_a_trace_takes_no_place(self):
+        n = 400
+        p = np.zeros((3 * n, 9 + G.K))
+        p[:, :2] = np.random.default_rng(1).random((3 * n, 2)) * 9
+        p[:, 6 + G.SOILS.index('dry')] = 1
+        p[:, [6 + G.SOILS.index(s) for s in ('dirt', 'sand', 'stone', 'concrete')]] = .015
+        p[:3, 6:6 + G.K] = 0
+        p[:3, 6 + G.SOILS.index('scree')] = 1
+        q, got = G.by_kind(p, np.arange(3 * n).reshape(-1, 3))
+        self.assertIn('scree', G.palette(dict(zip(G.SOILS, q[:, 6:6 + G.K].sum(0))))[0])
+        self.assertEqual(len(got), 1)
 
     def test_rock_has_kinds_of_its_own(self):
         self.assertEqual([G.layer_soil(n) for n in ('rsd_ah_cliffrock_002', 'cs_sl_rsn_canyon_rock_07', 'cs_rsl_aa_blastedrock_01', 'og_erodedrock02', 'cs_rsn_sl_earthbank_0002', 'im_grass13')],
