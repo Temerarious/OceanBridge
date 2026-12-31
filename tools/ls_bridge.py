@@ -447,7 +447,7 @@ def ribbon(M, R, s0, s1, left_line, lanes_from, change, dash_from=0.0):
     L = [np.minimum(m + (R.off(S) if i else 0), np.maximum(w - .72, 0)) for i, (m, _) in enumerate(u)] + [np.maximum(w - .72, 0), np.maximum(w - .54, 0), w]
     what = [c for _, c in u] + [4, 0]
     mid = (S[:-1] + S[1:]) / 2
-    dark = mid >= change
+    dark = change(mid)                                          # one answer for a whole row, so that the seam is a straight line across
     slab = np.diff(S) < .2                                      # the joints between the slabs
     q = [R.at(S, x, 0) for x in L]
     for i, c in enumerate(what):
@@ -623,16 +623,13 @@ def shape(SP):
     t0, t1 = 960 - SPAN / 2, 960 + SPAN / 2                     # the two towers, along the middle line
     change = t1 + 200                                           # behind the big span the road wears Los Santos' darker surface
     O.test, O.off = True, aside
-    ribbon(M, O, 0, oe, lambda s: s > fork, (96, oe - 30), change + join_o)
+    ribbon(M, O, 0, oe, lambda s: s > fork, (96, oe - 30), lambda s: s >= change + join_o)
     N = Mesh()
     # the way back counts from Los Santos: its dark part comes first
-    ribbon(N, B, 0, B.s[-1], lambda s: s < meet, (30, meet), -1)
-    p, k, t = N.all()
-    k = np.where((k == ROAD) & False, DECK, k)
     lim = C.at(change, 0)
     g = C.at(change + 1, 0) - lim
-    dark = ((p.mean(1) - lim) @ g > 0) & (p.mean(1)[:, 0] < -8000)
-    k = np.where((k == ROAD) & ~dark, DECK, np.where((k == WORN2) & ~dark, WORN, k))
+    ribbon(N, B, 0, B.s[-1], lambda s: s < meet, (30, meet), lambda s: ((B.at(s, 0, 0) - lim) @ g > 0) & (B.at(s, 0, 0)[:, 0] < -8000))
+    p, k, t = N.all()
     M.p.append(p), M.k.append(k), M.t.append(t)
     # railings
     parapet(M, O, .3, oe - .3, lambda s: O.wide(s), -1)

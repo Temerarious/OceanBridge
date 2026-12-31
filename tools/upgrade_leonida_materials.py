@@ -30,22 +30,8 @@ MATTE_SPEC = (0x0484AE37E87F206E, 4276157906)
 # Map low-contrast/flat source diffuse hash ->
 # (new_dif, new_bump, new_detail, (tint_r_mul, tint_g_mul, tint_b_mul), bumpiness)
 MATERIAL_UPGRADES: dict[int, tuple[tuple[int, int], tuple[int, int], tuple[int, int], tuple[float, float, float], float]] = {
-    # Flat asphalt (28, std=4.4) -> 1024px coarse weathered aggregate asphalt (53, std=17.3)
-    0x474B15E2FE77397E: (
-        (0xB3140CE677FCCF28, 1286475904),
-        (0x984614F3CA6C6FD5, 1188501575),
-        (0x4701C707038A14E6, 1968187178),
-        (0.55, 0.55, 0.55),
-        1.45,
-    ),
-    # Flat asphalt (30, std=3.1) -> 1024x512 native bridge/road tarmac (65, std=25.0)
-    0x0EB83EC68BE50155: (
-        (0xF25DB61305393A2B, 1477667172),
-        (0xFE34FEEC87FAB213, 2891454404),
-        (0x59932052CC65CBEE, 2989521796),
-        (0.48, 0.48, 0.48),
-        1.45,
-    ),
+    # Asphalt (28 and 30) stays as it is: it is meant to be even. The pictures with more contrast
+    # are striped (65) or look like bark (53), and repeated along a road they turn into planks.
     # Blank 512px plaster (147, std=2.6) -> 2048px architectural concrete/stucco (119, std=8.3)
     0x528F1605DE6FE39D: (
         (0x331C52682DA10FFB, 137668816),

@@ -44,6 +44,10 @@ class TestUpgradeLeonidaMaterials(unittest.TestCase):
         # Steep coastal cliff at 16m routes white-sand remainder into rock (ch2)
         self.assertEqual(int(out[2, 3, 2]), 205)
 
+    def test_asphalt_is_left_alone(self):
+        for asphalt in (0x474B15E2FE77397E, 0x0EB83EC68BE50155):
+            self.assertNotIn(asphalt, ulm.MATERIAL_UPGRADES)
+
 
 if __name__ == "__main__":
     unittest.main()
