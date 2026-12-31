@@ -1,0 +1,114 @@
+import itertools
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import ls_soft_ground as G  # noqa: E402
+
+
+class Soils(unittest.TestCase):
+    def test_names(self):
+        self.assertEqual(G.soil_of('x_lushgrass1', (80, 100, 60)), 'green')
+        self.assertEqual(G.soil_of('x_lushgrass1', (120, 100, 60)), 'dry')
+        self.assertEqual([G.soil_of(n) for n in ('a_mntridge006', 'a_peakscree_01', 'a_bchsand_03', 'a_road_0004', 'farm_irrigation_01', None)], ['dirt', 'stone', 'sand', None, None, None])
+
+    def test_palette_keeps_the_four_largest(self):
+        use, to = G.palette(dict(green=5, dry=4, dirt=3, stone=2, sand=0, tarmac=1))
+        self.assertEqual(use, ('green', 'dry', 'dirt', 'stone'))
+        self.assertEqual((to['sand'], to['tarmac']), (2, 3))
+        for four in itertools.combinations(G.SOILS, 4):
+            use, to = G.palette({s: s in four for s in G.SOILS})
+            self.assertEqual(use, four)
+            self.assertEqual(set(to), set(G.SOILS))
+
+    def test_no_soil_alone(self):
+        b = G.by_bytes(G.mixed(np.eye(4)))
+        self.assertGreaterEqual(b.min(), 5)
+        self.assertTrue((b.astype(int).sum(1) == 255).all())
+
+    def test_tint(self):
+        m = np.eye(4)[:, :3] * 0 + .3
+        same, dark, bright = G.tint(np.array([[.3, .3, .3], [.03, .03, .03], [.9, .9, .9]]), np.tile([1., 0, 0, 0], (3, 1)), m)
+        self.assertEqual(same.tolist(), [255] * 3)
+        self.assertEqual(bright.tolist(), [255] * 3)
+        self.assertTrue((dark < 90).all() and (dark > 70).all())
+
+    def test_layers(self):
+        self.assertEqual([G.layer_soil(n) for n in ('dc_gravel_road02', 'x_agrtarmactrack3', 'x_road_0004', 'x_mntridge006')], ['stone', 'tarmac', None, 'dirt'])
+
+    def test_worked_earth_only_as_overlay(self):
+        self.assertIsNone(G.soil_of('farm_irrigation_01'))
+        self.assertEqual([G.overlay_soil(n) for n in ('farm_irrigation_01', 'a_road_0004', 'x_dirttrack1')], ['dirt', None, 'dirt'])
+
+    def test_shares(self):
+        c = np.array([[0, 0, 0, 0], [0, 0, 255, 0], [0, 255, 0, 0], [0, 255, 255, 0]], np.uint8)
+        np.testing.assert_allclose(G.shares(c), np.eye(4))
+        b = G.by_bytes(np.array([[1, 1, 1, 0], [.5, .2, .2, .1]]))
+        self.assertTrue((b.astype(int).sum(1) == 255).all())
+
+
+class Shapes(unittest.TestCase):
+    P = np.array([[0, 0, 0], [20, 0, 0], [20, 12, 0], [0, 12, 0]], float)
+    T = np.array([[0, 1, 2], [0, 2, 3]])
+
+    def area(self, p, t):
+        return np.cross(p[t[:, 1], :3] - p[t[:, 0], :3], p[t[:, 2], :3] - p[t[:, 0], :3])[:, 2] / 2
+
+    def test_cutting_opens_no_cracks(self):
+        p, t = G.cut_long(self.P, self.T, np.array([5., 1.8, 5., 5.]))
+        a = self.area(p, t)
+        self.assertGreater(a.min(), 0)                             # none is turned over
+        self.assertAlmostEqual(a.sum(), 240)
+        e = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1)
+        u, n = np.unique(e, axis=0, return_counts=True)
+        rim = p[u[n == 1]]
+        self.assertAlmostEqual(np.linalg.norm(rim[:, 0] - rim[:, 1], axis=1).sum(), 64)      # sides used once are the outline alone
+
+    def test_slope_is_even(self):
+        p, t = G.cut_long(self.P, self.T, np.full(4, 3.))
+        k = np.argmin(np.linalg.norm(p[:, :2] - [10, 6], axis=1))
+        p[k, 2] = 6                                                 # one spike in a flat place
+        self.assertGreater(G.slope(p, t).min(), G.CLIFF)
+
+    def test_steep_ground_is_seen_from_its_side(self):
+        p = np.array([[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0], [4, 0, 9], [4, 4, 9]], float)
+        t = np.array([[0, 1, 2], [0, 2, 3], [1, 5, 2], [1, 4, 5]])
+        q, k, uv = G.laid(p, t)
+        self.assertEqual(len(k), 4)
+        for a in k:
+            e, f = q[a[1:], :3] - q[a[0], :3], uv[a[1:]] - uv[a[0]]
+            self.assertGreater(abs(np.linalg.det(f)) / np.linalg.norm(np.cross(*e)), .5)        # no picture is drawn out
+
+    def test_weld(self):
+        p = np.concatenate([self.P, self.P[[1, 2]] + .001])
+        q, t = G.weld(p, np.array([[0, 1, 2], [0, 2, 3], [0, 4, 5]]))
+        self.assertEqual((len(q), len(t)), (4, 2))
+
+    def test_finder(self):
+        f = G.Finder(np.array([[[0, 0, 0], [30, 0, 0], [0, 30, 0]], [[0, 0, 1], [1, 0, 1], [0, 1, 1]]], float))
+        self.assertEqual(f.on(np.array([[5, 5, .01], [.2, .2, 1.], [20, 20, 0], [5, 5, .5]]))[0].tolist(), [0, 1, -1, -1])
+
+    def test_rim_runs_onto_the_land(self):
+        p, t = G.cut_long(self.P + [0, 0, 1.], self.T, np.full(4, 3.))
+        keep = p[t][:, :, 0].mean(1) < 10
+        p = np.c_[p, np.tile([0, 0, 1.], (len(p), 1))]
+        q, k = G.rim(p.copy(), t, keep, np.zeros(len(p)))
+        edge = np.isin(np.arange(len(p)), t[~keep]) & np.isin(np.arange(len(p)), t[keep])
+        np.testing.assert_allclose(q[edge, 2], -.12)
+        self.assertEqual(len(k), keep.sum())
+        p[:, 3:6] = [.9, 0, .43]                                    # at a cliff nothing is moved
+        np.testing.assert_allclose(G.rim(p.copy(), t, keep, np.zeros(len(p)))[0], p)
+
+    def test_overlay_is_mixed_in(self):
+        p = np.zeros((2, 9 + G.K))
+        p[1, 0], p[:, 6] = 10, 1
+        over = [(np.array([[0, 0, 0, .75]]), 2, (1, 1, 1))]
+        q = G.mixed_in(p, over)
+        np.testing.assert_allclose(q[:, 6:9], [[.25, 0, .75], [1, 0, 0]])
+
+
+if __name__ == '__main__':
+    unittest.main()

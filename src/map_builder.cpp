@@ -348,7 +348,10 @@ int MapBuilder::load_all_addons(BridgeSpec& io_bridge_spec) {
             std::ostringstream ss;
             ss << in.rdbuf();
             AddonManifest m{};
-            if (!parse_addon_json(ss.str(), m)) continue;
+            if (!parse_addon_json(ss.str(), m)) {
+                if (log_) log_("map-builder: '%ls' could not be read and is left out", fname.c_str());
+                continue;
+            }
             if (m.has_bridge) io_bridge_spec = m.bridge;
             replaces_hub_ = replaces_hub_ || m.replaces_hub;
             for (auto& p : m.props) props_.push_back(std::move(p));
