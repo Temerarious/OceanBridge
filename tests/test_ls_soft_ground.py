@@ -16,7 +16,7 @@ class Soils(unittest.TestCase):
         self.assertEqual([G.soil_of(n) for n in ('a_mntridge006', 'a_peakscree_01', 'a_bchsand_03', 'a_road_0004', 'farm_irrigation_01', None)], ['dirt', 'stone', 'sand', None, None, None])
 
     def test_palette_keeps_the_four_largest(self):
-        use, to = G.palette(dict(green=5, dry=4, dirt=3, stone=2, sand=0, tarmac=1))
+        use, to = G.palette(dict(green=5, dry=4, dirt=3, stone=2, sand=0, tarmac=1, concrete=0))
         self.assertEqual(use, ('green', 'dry', 'dirt', 'stone'))
         self.assertEqual((to['sand'], to['tarmac']), (2, 3))
         for four in itertools.combinations(G.SOILS, 4):
@@ -24,9 +24,9 @@ class Soils(unittest.TestCase):
             self.assertEqual(use, four)
             self.assertEqual(set(to), set(G.SOILS))
 
-    def test_no_soil_alone(self):
-        b = G.by_bytes(G.mixed(np.eye(4)))
-        self.assertGreaterEqual(b.min(), 5)
+    def test_shares_as_bytes(self):
+        b = G.by_bytes(np.vstack([np.eye(4), [[1, 1, 1, 0]], [[.2, .3, .1, .4]]]))
+        self.assertEqual(b[:4].tolist(), (np.eye(4, dtype=int) * 255).tolist())
         self.assertTrue((b.astype(int).sum(1) == 255).all())
 
     def test_shared_files(self):
@@ -40,6 +40,22 @@ class Soils(unittest.TestCase):
         self.assertLessEqual(max(size[k] for k in w), min(size[k] for k in size if k not in w))
         self.assertEqual(G.shared(p, 500), {})
 
+    def test_part_of(self):
+        old = np.array([[[0, 0, 0], [8, 0, 0], [0, 8, 0]], [[20, 0, 0], [28, 0, 0], [20, 8, 0]]], float)
+        f, goes = G.Finder(old), np.array([True, False])
+        small = np.array([[1, 1, 0], [2, 1, 0], [1, 2, 0]], float)
+        t = np.stack([small, small + [0, 0, .04], small + [20, 0, 0], small + [5.4, 0, 0]])
+        self.assertEqual(G.part_of(t, f, goes).tolist(), [True, False, False, False])
+
+    def test_paved_ground_gets_its_own_piece(self):
+        p = np.zeros((9, 9 + G.K))
+        for i, soil in enumerate(('green', 'dry', 'dirt', 'stone', 'sand', 'sand', 'concrete', 'concrete', 'concrete')):
+            p[i, 6 + G.SOILS.index(soil)] = 1
+        t = np.array([[0, 1, 2], [3, 4, 5], [5, 6, 7], [6, 7, 8]])
+        self.assertEqual([len(q) for q in G.by_kind(p, t)], [2, 2])
+        self.assertEqual([len(q) for q in G.by_kind(p, t[1:])], [3])
+        self.assertEqual(G.by_kind(p, t[:0]), [])
+
     def test_tint(self):
         m = np.eye(4)[:, :3] * 0 + .3
         same, dark, bright = G.tint(np.array([[.3, .3, .3], [.03, .03, .03], [.9, .9, .9]]), np.tile([1., 0, 0, 0], (3, 1)), m)
@@ -48,7 +64,8 @@ class Soils(unittest.TestCase):
         self.assertTrue((dark < 90).all() and (dark > 70).all())
 
     def test_layers(self):
-        self.assertEqual([G.layer_soil(n) for n in ('dc_gravel_road02', 'x_agrtarmactrack3', 'x_road_0004', 'x_mntridge006')], ['stone', 'tarmac', None, 'dirt'])
+        self.assertEqual([G.layer_soil(n) for n in ('dc_gravel_road02', 'x_agrtarmactrack3', 'x_road_0004', 'x_mntridge006', 'im_concrete25_dark', 'im_forestfloor_03ag', 'cs_cm_river_rck_dark02', 'x_railroad_01', 'im_wall_concrete32')],
+                         ['stone', 'tarmac', 'tarmac', 'dirt', 'concrete', 'dry', 'stone', None, None])
 
     def test_worked_earth_only_as_overlay(self):
         self.assertIsNone(G.soil_of('farm_irrigation_01'))

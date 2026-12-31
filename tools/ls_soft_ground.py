@@ -7,7 +7,7 @@ mixed in instead of lying on top. What this replaces is taken out of the finishe
 Steep rock, roads, fields and all that is no soil stay as they are.
 
 usage: ls_soft_ground.py <settings.json> <x0 y0 x1 y1 (map), more of them, or all> [write]
-settings: raw (original models), shaders, blocks (folder), masks (folder of old pictures), colours, matches, pieces (folder), keep_in, bounds (made at the first run), tmp (a folder of its own, emptied), land (.npy), land_at, moulds, atlas, vise, donor_typ, out (folder), list (the new pack's .json)"""
+settings: raw (original models), shaders, blocks (folder), masks (folder of old pictures), colours, matches, pieces (folder), keep_in, bounds (made at the first run), tmp (a folder of its own, emptied), land (.npy), land_at, moulds, atlas, vise, donor_typ, out (folder), list (the new pack's .json), pictures (the loader's list of pictures: made anew at the end, since the game shows black or white where it was not told of a picture)"""
 import collections
 import ctypes
 import glob
@@ -25,9 +25,9 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 CELL = 254
-SOILS = 'green', 'dry', 'dirt', 'stone', 'sand', 'tarmac'
+SOILS = 'tarmac', 'green', 'dry', 'dirt', 'stone', 'sand', 'concrete'
 K = len(SOILS)
-INSTEAD = dict(green=('dry', 'dirt'), dry=('green', 'dirt'), dirt=('stone', 'sand', 'dry'), stone=('dirt', 'tarmac', 'sand'), sand=('dirt', 'dry', 'stone'), tarmac=('stone', 'dirt', 'dry'))     # nearest in kind; each list and its first's reach every four
+INSTEAD = dict(green=('dry', 'dirt'), dry=('green', 'dirt'), dirt=('stone', 'sand', 'dry'), stone=('dirt', 'tarmac', 'sand'), sand=('dirt', 'dry', 'stone'), tarmac=('stone', 'dirt', 'dry'), concrete=('tarmac', 'stone', 'sand'))     # nearest in kind; each list and its first's reach every four
 NONE = re.compile(r'road(?!cut)|tarmac|asphalt|concrete|slab|pave|kerb|field|irrigation|harv|crop|plough|wall|floor|brick|tile|rail|freeway|marking|crack(?!ed)|metal|wood|court|pitch|golf|_lod$|slod|water|foam')
 WORDS = (('sand', r'sand(?!y)|shell|lakebed|beach|bch'), ('grass', r'grass|lush|scrub|bush|bsh|veg|moss|forest|weed|hills|lawn|green|grn'),
          ('stone', r'rock|scree|shale|stone|grav|grvl|rubble|quarry|peak|spine|boulder|cliff'), ('dirt', r'dirt|soil|mud|earth|ridge|ground|grnd|breaker|track|deshill|desert|canyon|erod|bank|clay|dust'))
@@ -38,7 +38,6 @@ CLIFF = .45                                     # upward part of the direction i
 LONG, FINE = 5.0, 1.8                           # metres: longest side of a triangle; near overlays
 MOST = 40000                                    # points of one piece
 BENT = 2.2                                      # metres by which an earlier step had moved some of the finished ground
-TRACE = .024                                    # the least share of each soil at a point
 RIM = 3.0                                       # metres the new ground reaches past the old, where it runs down onto the land
 
 
@@ -72,12 +71,19 @@ def slope(xyz, ix):
     return up
 
 
+LAYERS = (('stone', r'gravel_?road|river_(rck|lite)|roadcut|flatrck|coastalrock|corel'), ('dirt', r'dirt_?road|_farm_?(\d|drk)|roots|mud_?crack|wash_|ditch(bnk|wash)|foot_?path|mntorng|debris|chips'), ('dry', r'forest_?floor|leaf|scrabl_gras|reeds'), ('sand', r'_uwg_|_pk_port'),
+          ('concrete', r'concrete|_conc_|bhcon|alleycrack'), ('tarmac', r'(?<!rail)road|tarmac|asphalt'))
+
+
+def paved(name):
+    return layer_soil(name) in ('tarmac', 'concrete')
+
+
 def layer_soil(name, colour=None):
-    """the same for one layer of a blend: there gravel, tilled earth and old tarmac tracks fade into the soil beside them"""
-    if name and re.search(r'gravel_?road', name):
-        return 'stone'
-    if name and re.search(r'tarmac_?track|(new|old)tarmac', name):
-        return 'tarmac'
+    """the same for one layer of a blend: there roads, concrete, gravel and tilled earth fade into what lies beside them"""
+    for kind, rx in LAYERS if name and not re.search(r'_lod$|slod|wall|floor_?tile', name) else ():
+        if re.search(rx, name):
+            return kind
     return overlay_soil(name, colour)
 
 
@@ -359,7 +365,7 @@ def ground_of(models, box):
                     five, colour = five / left, colour / left
                     good = (other[ix].mean(1) < .5) & ((even > CLIFF) | (rock[ix].mean(1) < .5)) & ~none[ix].all(1)
                     if none.any() and good.any():       # points of pure road beside soil: worn dirt
-                        five[none], colour[none] = np.eye(K)[2], lin((150, 135, 110))
+                        five[none], colour[none] = np.eye(K)[SOILS.index('dirt')], lin((150, 135, 110))
                     stay.append(t[~good])
                     go.append(t[good])
                     if good.any():
@@ -421,11 +427,6 @@ def by_bytes(share):
     return f.astype(np.uint8)
 
 
-def mixed(share):
-    """never one soil alone: the game's ground turns black where a point is wholly the second or third"""
-    return share * (1 - 4 * TRACE) + TRACE
-
-
 def tint(colour, share, means):
     """what brings the native soils nearer to the old colour there: half of its light and dark, a quarter of its hue; never brighter than the picture"""
     t = np.maximum(colour, .01) / np.maximum(share @ means, .01)
@@ -449,7 +450,7 @@ def build(name, point, tris, at):
     four /= np.maximum(four.sum(1, keepdims=True), 1e-9)
     mk = MK['-'.join(use)]
     c = tint(point[:, -3:], four, np.array([lin(A['means'][s]) for s in use]))
-    w = by_bytes(mixed(four)).astype(np.uint32)
+    w = by_bytes(four).astype(np.uint32)
     arrays = [np.ascontiguousarray(v) for v in ((point[:, :3] - at).astype('<f4'), pack(point[:, 3:6]), c[:, 0] | c[:, 1] << 8 | c[:, 2] << 16 | np.uint32(0xFF000000), w[:, 0] | w[:, 1] << 8 | w[:, 2] << 16 | np.uint32(0xFF000000),         # what the first three leave is the fourth
                                                 uv.astype('<f4'))]
     ptr = [v.ctypes.data_as(ctypes.c_void_p) for v in arrays]
@@ -485,6 +486,15 @@ def is_soil(was):
     return sum(v for k, v in was.items() if layer_soil(k[1])) >= .3 * sum(was.values()) if was else False
 
 
+def part_of(t, finder, goes, off=.012):
+    """which triangles lie exactly in a surface that goes: the first conversion had cut many of them into small ones"""
+    out, mid = np.ones(len(t), bool), t.mean(1)
+    for p in (mid, *(mid + (t[:, k] - mid) * .9 for k in range(3))):
+        k, _ = finder.on(p, off)
+        out &= (k >= 0) & goes[np.maximum(k, 0)]
+    return out
+
+
 def take_out(cell):
     """takes the ground that is made anew out of the finished pieces of a cell and gives back its corners; a part that nothing is known of was moved by an earlier step"""
     from ls_one_ground import without
@@ -507,7 +517,10 @@ def take_out(cell):
             size = np.linalg.norm(side, axis=1) / 2
             i, far = finder.on(t.mean(1), .06)
             gone = (i >= 0) & goes[np.maximum(i, 0)] & (size > 0)
-            if was and (i < 0).any():               # soil that an earlier step had moved a little: left there it lies over the new ground as a slab
+            hard = bool(was) and paved(max(was, key=was.get)[1])
+            if hard and gone.any():                 # a road or pavement goes only where it is the very same surface: others may lie close over it
+                gone[gone] = part_of(t[gone], finder, goes)
+            if was and not hard and (i < 0).any():               # soil that an earlier step had moved a little: left there it lies over the new ground as a slab
                 miss = np.flatnonzero((i < 0) & (size > 0))
                 for dz in (0, -.6, .6, -1.2, 1.2):
                     k, _ = finder.on(t[miss].mean(1) + [0, 0, dz], .32)
@@ -583,7 +596,7 @@ def one(cell):
     mine = (c[:, 0] >= x) & (c[:, 0] < x + CELL) & (c[:, 1] >= y) & (c[:, 1] < y + CELL)
     tris = tris[mine]
     out['made'], out['tris'] = float(np.linalg.norm(n[mine], axis=1).sum() / 2), len(tris)
-    todo, k = [tris] if len(tris) else [], 0
+    todo, k = by_kind(point, tris), 0
     while todo:
         q = todo.pop()
         used, inv = np.unique(q, return_inverse=True)
@@ -677,6 +690,18 @@ def main(settings, *more):
         register(a, rows, {j['name'] for j in jobs})
 
 
+def by_kind(point, tris):
+    """the triangles in one list, or in two where paved ground lies among several soils: a piece has only four kinds, and the small yard would lose its own to the fields around it"""
+    if not len(tris):
+        return []
+    share = point[:, 6:6 + K]
+    hard = [SOILS.index(s) for s in ('tarmac', 'concrete')]
+    on = (share[:, hard].sum(1) > .02)[tris].any(1)
+    if not on.any() or on.all() or (share[tris].sum((0, 1)) > 0).sum() <= 4:
+        return [tris]
+    return [tris[~on], tris[on]]
+
+
 def shared(pieces, alone, most=16):
     """{piece: shared file} for the smallest [(name, size, x, y)]: the game has room for only so many model files, so just `alone` of them get their own; neighbours lie together"""
     todo, out, k = [sorted(pieces, key=lambda p: p[1])[:max(len(pieces) - alone, 0)]], {}, 0
@@ -721,7 +746,7 @@ def register(a, rows, done):
     props = [old[k] for k in sorted(old)]
     with open(boxes, 'w') as f:                     # first of all: where the pieces belong stands nowhere else
         json.dump(props, f)
-    where, stream = shared([(p['name'], os.path.getsize(f'{a["out"]}/{p["name"]}.zdr'), p['x'], p['y']) for p in props], a['alone']), a['stream']
+    where, stream = shared([(p['name'], os.path.getsize(f'{a["out"]}/{p["name"]}.zdr'), p['x'], p['y']) for p in props], a['alone'], max(16, -(-max(len(props) - a['alone'], 0) // (a['groups'] - 6)))), a['stream']
     if len(set(where.values())) > a['groups']:
         sys.exit(f'{len(set(where.values()))} shared files, but only {a["groups"]} may be made: nothing installed')
     data = C.archetypes(map_types, open(a['donor_typ'], 'rb').read(), 'prop_am_camera_action_01a', [(p['name'], p['lo'], p['hi'], LL.TRY[0]) for p in props], 1200.0, dicts=where)
@@ -737,6 +762,8 @@ def register(a, rows, done):
             f.write(together({n: open(f'{a["out"]}/{n}.zdr', 'rb').read() for n in where if where[n] == g}))
     with open(f'{stream}/ls_soft.ztyp', 'wb') as f:
         f.write(data)
+    import ls_pictures
+    ls_pictures.main(a['vise'], os.path.dirname(stream), a['pictures'])
     with open(a['list'], 'w') as f:
         json.dump({'format': 'gta6-ocean-bridge-addon-v1', 'props': [{k: v for k, v in p.items() if k not in ('lo', 'hi')} for p in props]}, f, indent=1)
 

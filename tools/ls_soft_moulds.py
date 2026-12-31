@@ -1,6 +1,6 @@
-"""The moulds for ls_soft_ground.py: the game's ground material with every four of six soils, and with the points' own colour switched on.
+"""The moulds for ls_soft_ground.py: the game's ground material with every four of seven soils, and with the points' own colour switched on.
 
-usage: ls_soft_moulds.py <AtlasVI source/builder> <folder with the game files that moulds.py reads> <sets.json: ground pictures that belong together> <out folder>"""
+usage: ls_soft_moulds.py <AtlasVI source/builder> <folder with the game files that moulds.py reads> <sets.json: ground pictures that belong together> <out folder> <ground-paint.json: the usual settings of the game's own ground, and its edge noise and mask>"""
 import itertools
 import json
 import os
@@ -8,12 +8,12 @@ import struct
 import sys
 
 # pictures from the pools that every place of the map has at hand
-PICK = dict(green='2677B523704E9EFA', dry='890EA6E19E03B29E', dirt='4DBD264EF25F1F6B', stone='B5EEC131EEC1AEA4', sand='E9F377641C7C368B', tarmac='E05858967306C588')
-PLACES = (9, 5, 11), (12, 0, 10), (13, 1, 7), (14, 4, 15)      # where the colour, height and facing of the four soils stand
+PICK = dict(tarmac='E05858967306C588', green='2677B523704E9EFA', dry='890EA6E19E03B29E', dirt='4DBD264EF25F1F6B', stone='B5EEC131EEC1AEA4', sand='E9F377641C7C368B', concrete='84FBBFDB75B9B3C7')
+PLACES = (14, 4, 15), (12, 0, 10), (9, 5, 11), (13, 1, 7)      # where the colour, height and facing of the four soils stand, in the order of a point's shares (seen in the game, 31 Dec)
 OWN_COLOUR = range(120, 124)
 
 
-def main(builder, source, sets, out):
+def main(builder, source, sets, out, usual):
     sys.path.insert(0, builder)
     import moulds as M
 
@@ -23,13 +23,14 @@ def main(builder, source, sets, out):
             return h.read()
     known = {'%016X' % s['set'][0][0]: s['set'] for s in reversed(json.load(open(sets)))}
     p = M.ground_paint(read)
-    c = list(struct.unpack('<184f', p['settings']))
+    usual = json.load(open(usual))
+    c = list(usual['settings'])                 # those of one piece alone turn its second soil white under other pictures
     for i in OWN_COLOUR:
         c[i] = 1.0
     p['settings'] = struct.pack('<184f', *c)
     raw = read(0, 0, M.SHELL[1])
     for use in itertools.combinations(PICK, 4):
-        places = dict(M.PLACES)
+        places = dict(M.PLACES) | {int(k): tuple(v) for k, v in usual['places'].items()}
         for at, soil in zip(PLACES, use):
             for k, picture in zip(at, known[PICK[soil]]):
                 places[k] = tuple(picture)
