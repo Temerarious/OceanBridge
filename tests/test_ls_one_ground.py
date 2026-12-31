@@ -30,11 +30,18 @@ class OneGround(unittest.TestCase):
     def test_the_old_ground_stays_beside_a_rock_where_the_land_dips(self):
         land, ground, drawn = np.full((60, 60), 10.0, "f4"), np.full((60, 60), 10.0, "f4"), np.full((60, 60), np.inf, "f4")
         drawn[28:32, 28:32] = 9.0                                                # a rock: the land lies below it, and below the ground beside it
-        land[24:36, 24:36] = 8.7
+        land[24:36, 24:36] = 8.7   # 1.3 m
         stay = O.gaps(land, ground, drawn)
         self.assertTrue(stay[26:34, 26:34].all())
         self.assertFalse(stay[:15].any() or stay[45:].any())
-        self.assertFalse(O.gaps(np.full((60, 60), 9.8, "f4"), ground, drawn).any())      # a hand's breadth is no gap
+        self.assertFalse(O.gaps(np.full((60, 60), 9.5, "f4"), ground, drawn).any())      # half a metre does not show
+
+    def test_a_buried_foot_does_not_hold_the_land_down(self):
+        top, drawn, solid = np.full((20, 20), 10.0, "f4"), np.full((20, 20), np.inf, "f4"), np.full((20, 20), np.inf, "f4")
+        drawn[5, 5], drawn[10, 10], drawn[15, 15] = 8.0, 10.05, 9.0
+        solid[15, 15] = 9.0
+        got = O.uncovered(top, drawn, solid)
+        self.assertEqual((got[5, 5], round(float(got[10, 10]), 2), got[15, 15]), (np.inf, 10.05, 9.0))
 
     def test_what_counts_as_open_ground(self):
         native = 0x4DBD264EF25F1F6B

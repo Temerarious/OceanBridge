@@ -27,7 +27,8 @@ NOT = re.compile(r'rock_|_rock|cliff|rail|road|bridge|storm|marking|pavement|sid
 FOLLOWS, STEEP = 1.2, .3                                       # metres from the original ground, across the slope; upward part of the direction it faces
 
 
-GAP, FAR_BELOW = .3, 2.0                                       # metres the land may lie below the ground it replaces: beside a rock; anywhere
+ON_TOP = .15                                                   # metres: lies on the ground rather than in it
+GAP, FAR_BELOW = .9, 2.0                                       # metres the land may lie below the ground it replaces: beside a rock; anywhere
 
 
 def open_ground(picture, name):
@@ -46,12 +47,18 @@ def without(ib, gone):
     return bytes(ib[:at]) + word.tobytes() + bytes(ib[at + 4 * tris:])
 
 
+def uncovered(top, drawn, solid):
+    """heights that hold the land down: what the open ground covered (the foot of a cliff, a foundation) was never seen and does not count; roads always do"""
+    ground = reach(top, 1, np.maximum)
+    return np.where((drawn < ground - ON_TOP) & ~np.isfinite(solid), np.inf, drawn).astype(drawn.dtype)
+
+
 def gaps(land, open_z, drawn):
     """where the open ground must stay: beside other things the land lies too far below it (`open_z`: height of the open ground, -inf where none)"""
     short = open_z - drawn_land(land)
     beside = reach(np.isfinite(drawn), 3, np.maximum)
     bad = np.isfinite(open_z) & ((short > GAP) & beside | (short > FAR_BELOW))
-    return reach(bad, 4, np.maximum)
+    return reach(bad, 2, np.maximum)
 
 
 def start(vise, folder, matches, true, x0, y0, box, keep, write, stay=None):
@@ -175,7 +182,7 @@ def main(folder, matches, vise, original, land, floor, out, keep, *more):
     def land_for(top, drawn):
         def work(s):
             on = np.isfinite(top[s])
-            return raised(z[s], true[s], reach(on, 2, np.maximum), drawn[s]) if on.any() else None
+            return raised(z[s], true[s], reach(on, 2, np.maximum), uncovered(top[s], drawn[s], solid[s])) if on.any() else None
         return by_rows(work, z.copy())
 
     top, drawn, *_ = run(None, False)
