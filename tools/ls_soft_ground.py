@@ -507,6 +507,11 @@ def take_out(cell):
             size = np.linalg.norm(side, axis=1) / 2
             i, far = finder.on(t.mean(1), .06)
             gone = (i >= 0) & goes[np.maximum(i, 0)] & (size > 0)
+            if was and (i < 0).any():               # soil that an earlier step had moved a little: left there it lies over the new ground as a slab
+                miss = np.flatnonzero((i < 0) & (size > 0))
+                for dz in (0, -.6, .6, -1.2, 1.2):
+                    k, _ = finder.on(t[miss].mean(1) + [0, 0, dz], .32)
+                    gone[miss] |= (k >= 0) & goes[np.maximum(k, 0)]
             if not was:
                 for dz in (-2, -1.4, -.7, 0, .7, 1.4, 2):
                     k, h = finder.on(t.mean(1) + [0, 0, dz], .75)
