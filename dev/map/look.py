@@ -27,6 +27,7 @@ import test_drive as T  # noqa: E402
 MOD = T.BASE / "plugins" / "gta6-ocean-bridge"
 STATE = MOD / "look.json"                      # which game `serve` started, and where its pictures go
 LOG = MOD / "ocean_bridge.log"                 # gets a "started" line once the game loads the world
+FADE_IN = 35.0                                 # seconds after the start in which the game still moves the camera itself
 SETTLE = 3.0                                   # seconds for sharp pictures and light after the last piece stands
 
 
@@ -61,6 +62,24 @@ def send(lines, wait=10.0):
         if time.time() > end:
             raise SystemExit("The mod did not take the command: is the game in the world yet?")
         time.sleep(0.05)
+
+
+def write_state(**state):
+    """in one step, so that a command never reads half of it"""
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state), "utf-8")
+    os.replace(tmp, STATE)
+
+
+def in_the_world(limit=120.0):
+    """waits until the game shows the world and leaves the camera alone; -> what `serve` wrote about it"""
+    end = time.time() + limit
+    while time.time() < end:
+        state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
+        if state.get("since") and time.time() >= state["since"] + FADE_IN:
+            return state
+        time.sleep(0.5)
+    raise SystemExit("The game is not in the world yet.")
 
 
 def starts(text):
@@ -118,13 +137,14 @@ def serve(out, limit):
 
     start, before, inside, pressed = time.time(), count(), False, time.time()
     game = subprocess.Popen([str(T.BASE / "VIbe.exe")], cwd=T.BASE, env=env)
-    STATE.write_text(json.dumps({"pid": game.pid, "out": str(out)}), "utf-8")
+    write_state(pid=game.pid, out=str(out))
     try:
         while game.poll() is None and not stop.exists() and time.time() - start < limit:
             time.sleep(0.5)
             if not inside and time.time() - pressed >= 5:      # the title screen waits for a key
                 inside, pressed = count() != before, time.time()
                 if inside:
+                    write_state(pid=game.pid, out=str(out), since=time.time())
                     print(f"in the world after {time.time() - start:.0f} s", flush=True)
                 elif time.time() - start > 15:
                     press_enter(game.pid)
@@ -150,14 +170,15 @@ def main(args):
         return serve(Path(rest[0]), limit)
     if not STATE.exists():
         sys.exit("No game was started with `serve`.")
-    state = json.loads(STATE.read_text("utf-8"))
+    if what == "stop":
+        (MOD / "look.stop").touch()
+        return 0
+    state = in_the_world()
     if what == "view":
         lines = Path(rest[1]).read_text("utf-8").splitlines() if rest[0] == "--file" else [" ".join(rest)]
         views = [parse_view(l.split()) for l in lines if l.strip() and not l.startswith("#")]
         return 0 if all([look(n, v, state) for n, v in views]) else 1
-    if what == "stop":
-        (MOD / "look.stop").touch()
-    elif what == "free":
+    if what == "free":
         x, y, z = map(float, rest)
         send(["view_off", f"warp_xyz {x:g} {y:g} {z:g}"])
     else:

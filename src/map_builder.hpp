@@ -32,6 +32,7 @@ struct PlacedProp {
     EntityHandle vis_handle{};
     EntityHandle col_handle{};
     bool spawned = false;
+    bool hidden = false;           // a far version, unseen while its near one stands
     bool held = false;             // its model was requested and not yet given back to the game
     unsigned long long asked = 0;  // when the game was asked to make it, 0: not on its way
 };
@@ -70,6 +71,13 @@ constexpr size_t kPlantTurnsWhileMapWaits = 6;
 using WantedPiece = std::pair<double, PlacedProp*>;  // how urgent (lower first), and which
 // `wanted` comes in sorted; leaves at most `turns` pieces, the map before the plants.
 void share_turns(std::vector<WantedPiece>& wanted, size_t turns);
+
+// Near and far versions of the same buildings lie in the same place: drawn together they flicker through each other.
+// "lsd_42_05_0" is the far version of the cell that "lsc_42_05_00", "lsc_42_05_01", ... build close by.
+// Gives the cell they share and which of the two a piece is; false for a piece that has no other version.
+bool near_or_far(const std::string& name, std::string& cell, bool& far_version);
+// Which far pieces must not be seen now: those of cells whose near pieces all stand. One entry per piece of the list.
+std::vector<bool> covered_far(const std::vector<PlacedProp>& props);
 
 struct LazyTile {
     std::wstring path;
@@ -128,6 +136,8 @@ private:
     void update_lazy_tiles(const Vec3f& player_pos);
     void update_streaming(const Vec3f& player_pos);
     void take_arrivals();
+    void hide_covered_far();
+    unsigned long long next_cover_ = 0;
     void handle_input(BridgeSpec& io_bridge_spec, bool& out_bridge_dirty);
 
     void watch_reloads();

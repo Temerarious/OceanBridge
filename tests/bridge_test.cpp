@@ -113,6 +113,20 @@ int main(int argc, char** argv) {
             }
         }
         CHECK(obridge::counted_distance(house, 800.0, 680.0) == 680.0 && obridge::counted_distance(bush, 800.0, 680.0) == 800.0, "Only the map is measured from ahead");
+        {
+            std::string cell;
+            bool far_version = false;
+            CHECK(obridge::near_or_far("lsd_42_05_0", cell, far_version) && cell == "lsc_42_05" && far_version, "The far version must name its near cell");
+            CHECK(obridge::near_or_far("lse_m38_m26_11", cell, far_version) && cell == "lse_m38_m26" && !far_version, "A near piece must name its own cell");
+            CHECK(!obridge::near_or_far("lsland_n41_13", cell, far_version) && !obridge::near_or_far("lsb_49_0", cell, far_version), "Land and bridge have no other version");
+            std::vector<obridge::PlacedProp> cells(6);
+            const char* names[] = {"lsc_1_2_00", "lsc_1_2_01", "lsd_1_2_0", "lsd_1_20_0", "lsc_1_20_00", "lsh_9_9_0"};
+            for (int i = 0; i < 6; ++i) cells[i].name = names[i];
+            cells[0].spawned = cells[4].spawned = true;
+            CHECK(!obridge::covered_far(cells)[2] && obridge::covered_far(cells)[3], "A far piece stays until every near piece of its own cell stands");
+            cells[1].spawned = true;
+            CHECK(obridge::covered_far(cells)[2] && !obridge::covered_far(cells)[0] && !obridge::covered_far(cells)[5], "Only far pieces with a complete near version are hidden");
+        }
         CHECK(obridge::out_of_reach(785.0, reach, slack) && !obridge::out_of_reach(783.0, reach, slack), "A piece must go once it is clearly out of reach");
     }
 

@@ -463,10 +463,10 @@ void tick_mod() {
         }
     }
 
-    // Tell the one who asked for a view that every piece round it stands (or that 40 s were not enough).
+    // Tell the one who asked for a view that every piece round it stands within 150 m (or that 20 s were not enough).
     if (g_view_on && g_view_from && GetTickCount64() > g_view_from + 1500) {
-        const bool ready = !g_builder.reloading() && g_builder.ground_ready(g_view_at, 450.0);
-        if (ready || GetTickCount64() > g_view_from + 40000) {
+        const bool ready = !g_builder.reloading() && g_builder.ground_ready(g_view_at, 150.0);
+        if (ready || GetTickCount64() > g_view_from + 20000) {
             std::ofstream(g_data_dir + L"\\view.txt") << g_view_number << (ready ? " ready" : " late") << '\n';
             logf("view: %d %s after %llu ms, %zu pieces stand", g_view_number, ready ? "ready" : "LATE",
                  static_cast<unsigned long long>(GetTickCount64() - g_view_from), g_builder.spawned_count());

@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <unordered_map>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -641,9 +642,55 @@ void share_turns(std::vector<WantedPiece>& wanted, size_t turns) {
     wanted.insert(wanted.end(), plants.begin(), plants.begin() + for_plants);
 }
 
+bool near_or_far(const std::string& name, std::string& cell, bool& far_version) {
+    static const char* const kPairs[][2] = {{"lsc_", "lsd_"}, {"lse_", "lsh_"}, {"lsx_", "lsy_"}};
+    for (const auto& pair : kPairs) {
+        for (int i = 0; i < 2; ++i) {
+            if (name.compare(0, 4, pair[i]) != 0) continue;
+            const size_t x = name.find('_', 4);
+            const size_t y = x == std::string::npos ? x : name.find('_', x + 1);
+            if (y == std::string::npos) return false;
+            cell = pair[0] + name.substr(4, y - 4);
+            far_version = i == 1;
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<bool> covered_far(const std::vector<PlacedProp>& props) {
+    std::unordered_map<std::string, bool> all_stand;   // by cell; no entry: it has no near pieces
+    std::string cell;
+    bool far_version = false;
+    for (const auto& p : props) {
+        if (!near_or_far(p.name, cell, far_version) || far_version) continue;
+        const auto it = all_stand.emplace(cell, true).first;
+        it->second = it->second && p.spawned;
+    }
+    std::vector<bool> out(props.size(), false);
+    for (size_t i = 0; i < props.size(); ++i) {
+        if (!near_or_far(props[i].name, cell, far_version) || !far_version) continue;
+        const auto it = all_stand.find(cell);
+        out[i] = it != all_stand.end() && it->second;
+    }
+    return out;
+}
+
+void MapBuilder::hide_covered_far() {
+    if (GetTickCount64() < next_cover_) return;
+    next_cover_ = GetTickCount64() + 250;
+    const std::vector<bool> covered = covered_far(props_);
+    for (size_t i = 0; i < props_.size(); ++i) {
+        auto& p = props_[i];
+        if (!p.spawned) p.hidden = false;              // made anew it is seen again
+        else if (p.hidden != covered[i]) native_set_entity_visible(p.vis_handle, !(p.hidden = covered[i]));
+    }
+}
+
 void MapBuilder::update_streaming(const Vec3f& player_pos) {
     update_lazy_tiles(player_pos);
     take_arrivals();
+    hide_covered_far();
     watch_reloads();
 
     // Estimate smoothed forward velocity so non-plant roads/buildings/terrain pre-stream
