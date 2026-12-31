@@ -672,6 +672,30 @@ def main(settings, *more):
         register(a, rows, {j['name'] for j in jobs})
 
 
+def shared(pieces, alone, most=16):
+    """{piece: shared file} for the smallest [(name, size, x, y)]: the game has room for only so many model files, so just `alone` of them get their own; neighbours lie together"""
+    todo, out, k = [sorted(pieces, key=lambda p: p[1])[:max(len(pieces) - alone, 0)]], {}, 0
+    while todo:
+        q = todo.pop()
+        if len(q) > most:
+            ax = 2 if np.ptp([p[2] for p in q]) > np.ptp([p[3] for p in q]) else 3
+            q = sorted(q, key=lambda p: (p[ax], p[0]))
+            parts = -(-len(q) // most)
+            cut = len(q) * (parts // 2) // parts
+            todo += [q[cut:], q[:cut]]
+        elif q:
+            out.update({p[0]: f'lssoft_{k:03d}' for p in q})
+            k += 1
+    return out
+
+
+def together(files):
+    """one drawable dictionary (.zdd) with the models of {name: .zdr as bytes}"""
+    from formats import split
+    mk = next(iter(MK.values()))                    # all moulds have the same shell
+    return mk.file([(n, split(raw)) for n, raw in files.items()])
+
+
 def register(a, rows, done):
     """the pack's list and its types; pieces of the cells just done that were not made again are dropped"""
     sys.path[:0] = [a['vise'] + '/stream-prop']
@@ -689,8 +713,21 @@ def register(a, rows, done):
     for r in rows:
         old[r[0]] = dict(name=r[0], visual_hash64=f'0x{rhash.mm3_64(r[0]):016X}', collision_hash64='0x0000000000000000', x=r[1], y=r[2], z=r[3], stream=420.0, solid=0, rx=0.0, ry=0.0, rz=0.0, lo=r[4], hi=r[5])
     props = [old[k] for k in sorted(old)]
-    data = C.archetypes(map_types, open(a['donor_typ'], 'rb').read(), 'prop_am_camera_action_01a', [(p['name'], p['lo'], p['hi'], LL.TRY[0]) for p in props], 1200.0)
-    with open(f'{a["out"]}/ls_soft.ztyp', 'wb') as f:
+    where, stream = shared([(p['name'], os.path.getsize(f'{a["out"]}/{p["name"]}.zdr'), p['x'], p['y']) for p in props], a['alone']), a['stream']
+    if len(set(where.values())) > a['groups']:
+        sys.exit(f'{len(set(where.values()))} shared files, but only {a["groups"]} may be made: nothing installed')
+    data = C.archetypes(map_types, open(a['donor_typ'], 'rb').read(), 'prop_am_camera_action_01a', [(p['name'], p['lo'], p['hi'], LL.TRY[0]) for p in props], 1200.0, dicts=where)
+    os.makedirs(stream, exist_ok=True)
+    for f in os.listdir(stream):                    # all of it was made here
+        if re.fullmatch(r'(lse_m?\d+_m?\d+_8\d\.zdr|lssoft_\d+\.zdd|ls_soft\.ztyp|boxes\.json)', f):
+            os.remove(f'{stream}/{f}')
+    for p in props:
+        if p['name'] not in where:
+            shutil.copy2(f'{a["out"]}/{p["name"]}.zdr', stream)
+    for g in sorted(set(where.values())):
+        with open(f'{stream}/{g}.zdd', 'wb') as f:
+            f.write(together({n: open(f'{a["out"]}/{n}.zdr', 'rb').read() for n in where if where[n] == g}))
+    with open(f'{stream}/ls_soft.ztyp', 'wb') as f:
         f.write(data)
     with open(a['list'], 'w') as f:
         json.dump({'format': 'gta6-ocean-bridge-addon-v1', 'props': [{k: v for k, v in p.items() if k not in ('lo', 'hi')} for p in props]}, f, indent=1)

@@ -257,8 +257,9 @@ def archetypes(mt, donor, donor_model, models, far, flags=0x1020000, dicts=()):
         struct.pack_into('<3f', m.s, at + F['bbMax'], *hi)
         struct.pack_into('<3f', m.s, at + F['bsCentre'], *c)
         struct.pack_into('<f', m.s, at + F['bsRadius'], sum((x - y) ** 2 for x, y in zip(hi, c)) ** .5)
-        if name in dicts:                           # the model lies in a drawable dictionary of the same name
-            struct.pack_into('<QQ', m.s, at + 24, struct.unpack_from('<Q', m.s, at + 32)[0], 0)
+        if name in dicts:                           # the model lies in a drawable dictionary: of the same name, or of the one that dicts gives
+            import rhash
+            struct.pack_into('<QQ', m.s, at + 24, rhash.mm3_64(dicts[name]) if isinstance(dicts, dict) else struct.unpack_from('<Q', m.s, at + 32)[0], 0)
             m.s[at + 132] = 3
         new.append(q)
     off = mt._grow_block(m, lb, 8, struct.pack(f'<{len(new)}Q', *new))

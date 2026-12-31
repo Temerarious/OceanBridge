@@ -29,6 +29,17 @@ class Soils(unittest.TestCase):
         self.assertGreaterEqual(b.min(), 5)
         self.assertTrue((b.astype(int).sum(1) == 255).all())
 
+    def test_shared_files(self):
+        r = np.random.default_rng(1)
+        p = [(f'p{i}', int(r.integers(1, 10 ** 6)), float(r.integers(0, 9000)), float(r.integers(0, 9000))) for i in range(500)]
+        w = G.shared(p, 200)
+        n = np.unique(list(w.values()), return_counts=True)[1]
+        self.assertEqual((len(w), n.max() <= 16), (300, True))
+        self.assertLessEqual(len(n), 20)
+        size = {q[0]: q[1] for q in p}
+        self.assertLessEqual(max(size[k] for k in w), min(size[k] for k in size if k not in w))
+        self.assertEqual(G.shared(p, 500), {})
+
     def test_tint(self):
         m = np.eye(4)[:, :3] * 0 + .3
         same, dark, bright = G.tint(np.array([[.3, .3, .3], [.03, .03, .03], [.9, .9, .9]]), np.tile([1., 0, 0, 0], (3, 1)), m)

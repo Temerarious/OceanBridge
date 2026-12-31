@@ -11,6 +11,8 @@ Yaw 0 looks along +x and grows to the left; pitch below 0 looks down. The game t
 `serve` copies the player's saves first and puts them back afterwards, and ends only the game it started itself.
 Settings that differ per computer come from the environment, as in test_drive.py.
 """
+import re
+import collections
 import ctypes
 import ctypes.wintypes as wt
 import json
@@ -29,6 +31,13 @@ STATE = MOD / "look.json"                      # which game `serve` started, and
 LOG = MOD / "ocean_bridge.log"                 # gets a "started" line once the game loads the world
 FADE_IN = 35.0                                 # seconds after the start in which the game still moves the camera itself
 SETTLE = 3.0                                   # seconds for sharp pictures and light after the last piece stands
+
+
+def turned_away(log):
+    """what the game had no room for: {folder: number} as lines, and the kinds of files that are full; such models never show, and nothing else tells"""
+    away = collections.Counter(m.replace("\\", "/").rsplit("/", 2)[-2] for m in re.findall(r"sync_error\] (.+?) \(Register", log))
+    full = [k for line in log.splitlines() if "pool headroom" in line for k, n in re.findall(r"(\w+)=(\d+)/\d+ free", line) if n == "0"]
+    return [f"TURNED AWAY BY THE GAME: {n} files of {k}" for k, n in sorted(away.items())] + [f"FULL: no room for another {k}" for k in full]
 
 
 def parse_view(words):
@@ -146,6 +155,8 @@ def serve(out, limit):
                 if inside:
                     write_state(pid=game.pid, out=str(out), since=time.time())
                     print(f"in the world after {time.time() - start:.0f} s", flush=True)
+                    for line in turned_away((T.BASE / "vise.log").read_text("utf-8", "ignore")):
+                        print(line, flush=True)
                 elif time.time() - start > 15:
                     press_enter(game.pid)
         code = game.poll()
