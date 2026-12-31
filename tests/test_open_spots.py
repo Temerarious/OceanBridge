@@ -46,5 +46,16 @@ class OpenSpots(unittest.TestCase):
         self.assertAlmostEqual(pitch, 45)
 
 
+class Plants(unittest.TestCase):
+    def test_no_camera_in_a_tree_or_behind_one(self):
+        at, to = np.zeros(3), np.array([30., 0, 0])
+        plant = lambda x, y, far: np.array([[x, y, 0, far]], float)
+        self.assertTrue(O.leaves(at, to, plant(7, 5, 160)))
+        self.assertTrue(O.leaves(at, to, plant(20, 2, 160)))
+        self.assertFalse(O.leaves(at, to, plant(20, 12, 160)))
+        self.assertFalse(O.leaves(at, to, plant(7, 5, 80)))
+        self.assertTrue(O.leaves(at, None, plant(2, 2, 80)))
+
+
 if __name__ == "__main__":
     unittest.main()

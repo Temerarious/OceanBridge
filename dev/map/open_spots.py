@@ -26,6 +26,7 @@ BASE = Path(os.environ.get("LOCALAPPDATA", ".")) / "Programs" / "VIbe" / "bases"
 LISTS, STREAM = BASE / "plugins" / "gta6-ocean-bridge" / "addons", BASE / "mods" / "stream" / "addon"
 NEAR = ("lsc", "lse", "lsx", "lsb", "lsl")            # the near versions of city, countryside, bridge and land
 EYE, CLEAR, REACH = 2.2, 1.5, 260.0            # metres: camera above the road, free room round it, how far models are looked at
+TREE, BUSH = 13.0, 4.0                         # metres kept from their middle: they are the game's own models, their shape is not known here
 FACING = .9                                    # so many of the surfaces in sight must show their outer side
 
 
@@ -77,6 +78,23 @@ def aim(at, to):
     return math.degrees(math.atan2(d[1], d[0])), math.degrees(math.atan2(d[2], math.hypot(d[0], d[1])))
 
 
+def leaves(at, to, plants):
+    """whether a tree or bush (n x 4: place, how far off it is drawn) is right at the camera or stands before what it looks at"""
+    if not len(plants):
+        return False
+    tree = plants[:, 3] > 100
+    d = plants[:, :2] - at[:2]
+    far = np.hypot(*d.T)
+    if (far < np.where(tree, TREE, BUSH)).any():
+        return True
+    if to is None:
+        return False
+    way = np.asarray(to[:2], float) - at[:2]
+    long = np.hypot(*way)
+    along, beside = d @ way / long, np.abs(d @ [-way[1], way[0]]) / long
+    return bool((tree & (along > 0) & (along < min(long - 1, 40)) & (beside < 4)).any())
+
+
 class Map:
     def __init__(self, vise):
         import ls_rage9
@@ -99,6 +117,9 @@ class Map:
                         k = struct.unpack_from("<I", raw, at + 4 * i)[0] if at + 4 * i + 4 <= len(raw) else None
                         if k in self.props:
                             self.files.setdefault(self.props[k]["name"], f)
+        rows = [(p["x"], p["y"], p["z"], p.get("stream", 0)) for d in ("plants", "plants_street", "plants_cayo") for f in (LISTS / d).glob("*.json")
+                for p in json.loads(f.read_text("utf-8")).get("props", [])]
+        self.plants = np.array(rows, float).reshape(-1, 4)
         self.nodes = self.roads()
 
     @functools.lru_cache(400)
@@ -121,6 +142,9 @@ class Map:
 
     def tris(self, at):
         return self.around(round(at[0] / 100) * 100, round(at[1] / 100) * 100)
+
+    def green(self, at):
+        return self.plants[np.abs(self.plants[:, :2] - at[:2]).max(1) < 60]
 
     def roads(self):
         """every point of the road network"""
@@ -149,7 +173,7 @@ class Map:
             at = self.nodes[i] + [0, 0, EYE]
             way = (to - at) / np.linalg.norm(to - at)
             tris = self.tris(at)
-            if hits(at, way[None], tris)[0][0] < np.linalg.norm(to - at) - size - .5 or trouble(at, tris):
+            if hits(at, way[None], tris)[0][0] < np.linalg.norm(to - at) - size - .5 or trouble(at, tris) or leaves(at, to, self.green(at)):
                 continue
             return at, *aim(at, to)
         return None
@@ -162,7 +186,8 @@ def main(args):
         for l in Path(rest[1]).read_text("utf-8").splitlines():
             if l.strip():
                 name, v = look.parse_view(l.split())
-                why = trouble(np.array(v[:3]), m.tris(v))
+                at = np.array(v[:3])
+                why = trouble(at, m.tris(v)) or ("a plant right at it" if leaves(at, None, m.green(at)) else "")
                 bad += bool(why)
                 print(name, why or "in the open")
         return 1 if bad else 0
