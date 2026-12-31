@@ -1,4 +1,6 @@
-"""Upgrade flat/low-contrast material slots in add-on .zdr/.zdd drawables to high-detail
+"""DO NOT RUN ON THE FINISHED MAP. It put cut-out sheets on walls and doubled the relief; ls_wall_kinds.py and ls_true_relief.py repaired that.
+
+Upgrade flat/low-contrast material slots in add-on .zdr/.zdd drawables to high-detail
 native RAGE9 material sets (diffuse + matched normal + matte rough specular + detail)
 while preserving original tint hues, geometry, collision, and zero slot delta.
 
@@ -209,4 +211,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if "--old" not in sys.argv:
+        raise SystemExit("Replaced by ls_wall_kinds.py and ls_true_relief.py; see the first lines of this file.")
+    sys.argv.remove("--old")
     raise SystemExit(main())

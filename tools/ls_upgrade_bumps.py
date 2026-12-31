@@ -1,4 +1,6 @@
-"""Upgrades flat normal (BUMP) slots, bumpiness intensity, and matte road roughness in built
+"""DO NOT RUN ON THE FINISHED MAP. It put cut-out sheets on walls and doubled the relief; ls_wall_kinds.py and ls_true_relief.py repaired that.
+
+Upgrades flat normal (BUMP) slots, bumpiness intensity, and matte road roughness in built
 .zdr/.zdd files in-place using verified native PBR maps.
 
 Leaves DIFFUSE (all painted street markings and signage), geometry, and slot counts
@@ -408,4 +410,7 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--old" not in sys.argv:
+        raise SystemExit("Replaced by ls_wall_kinds.py and ls_true_relief.py; see the first lines of this file.")
+    sys.argv.remove("--old")
     main()

@@ -21,9 +21,9 @@ from ls_clear_ground import points, reach  # noqa: E402
 from ls_standins import COVERS, parts_of, raised  # noqa: E402
 
 OPEN = {0x4DBD264EF25F1F6B, 0x2677B523704E9EFA, 0x5F4F90797712B5D3, 0x1DE9B2B6FDED084B, 0x816DBF5DE57113EF}     # the game's own soils and grasses
-NAMES = re.compile(r'grass|scrub|soil|dirt|hills|moss|mud|sand|veg|gravel|earth|mntridge|lakebed')               # the same among old pictures
+NAMES = re.compile(r'grass|scrub|soil|dirt|hills|moss|mud|sand|veg|gravel|earth|mntridge|lakebed|scree|shalerock')               # the same among old pictures
 NOT = re.compile(r'rock_|_rock|cliff|rail|road|bridge|storm|marking|pavement|sidewalk|court|pitch|golf|track|path|wall|_a$')
-FOLLOWS, STEEP = 1.2, .5                                       # metres from the original ground; upward part of the direction it faces
+FOLLOWS, STEEP = 1.2, .3                                       # metres from the original ground, across the slope; upward part of the direction it faces
 
 
 def open_ground(picture, name):
@@ -64,7 +64,7 @@ def one(f):
     places = [p for p, _ in groups if p is not None]
     if not places or (BOX and not any(BOX[0] - 300 < p[0] < BOX[2] + 300 and BOX[1] - 300 < p[1] < BOX[3] + 300 for p in places)):
         return none
-    raw = open(f'{FOLDER}/{f}', 'rb').read()
+    raw = open(f'{KEEP}/{f}' if os.path.exists(f'{KEEP}/{f}') else f'{FOLDER}/{f}', 'rb').read()      # always from the file as it was
     r, parts = parts_of(ZDR, D, raw, f, groups)
     pictures = [p[0] for place, ps in groups if place is not None for p in ps]
     gfx, on, at, high, n, area = bytearray(r.gfx), [], [], [], 0, 0.0
@@ -78,17 +78,26 @@ def one(f):
             far[ok] = np.abs(c[ok, 2] - TRUE[i[ok], j[ok]])
             side = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
             size = np.linalg.norm(side, axis=1)
-            gone = (far < FOLLOWS) & (side[:, 2] > STEEP * size)
+            up = side[:, 2] / np.maximum(size, 1e-9)
+            gone = (far * up < FOLLOWS) & (far < 2 * COVERS) & (up > STEEP)
             if BOX:
                 gone &= (c[:, 0] > BOX[0]) & (c[:, 0] < BOX[2]) & (c[:, 1] > BOX[1]) & (c[:, 1] < BOX[3])
         if gone.any():
             gfx[span] = without(bytes(r.gfx[span]), gone)
             n += int(gone.sum())
             area += float(size[gone].sum() / 2)
-            i, j, ok = cells(points(t[gone]))
+            i, j, ok = cells(points(t[gone], .9))                     # two metres are added round them later
             on.append(np.unique(i[ok] * TRUE.shape[1] + j[ok]))
         if not gone.all() and f.startswith('lse'):
-            p = points(t[~gone])
+            rest = t[~gone]
+            c = rest.mean(1)
+            i, j, ok = cells(c)
+            wide = np.linalg.norm(rest - c[:, None], axis=2).max(1)
+            close = np.zeros(len(rest), bool)
+            close[ok] = np.abs(c[ok, 2] - TRUE[i[ok], j[ok]]) < COVERS + 2 * wide[ok]        # high walls and roofs have no say here
+            if not close.any():
+                continue
+            p = points(rest[close], .6)
             i, j, ok = cells(p)
             i, j, z = i[ok], j[ok], p[ok, 2]
             near = np.abs(z - TRUE[i, j]) < COVERS
