@@ -703,6 +703,7 @@ def together(files):
 
 def register(a, rows, done):
     """the pack's list and its types; pieces of the cells just done that were not made again are dropped"""
+    start(a, True)                                  # until here only the helpers had what packing needs
     sys.path[:0] = [a['vise'] + '/stream-prop']
     import convert_ls_rage9 as C
     import ls_land as LL
@@ -718,6 +719,8 @@ def register(a, rows, done):
     for r in rows:
         old[r[0]] = dict(name=r[0], visual_hash64=f'0x{rhash.mm3_64(r[0]):016X}', collision_hash64='0x0000000000000000', x=r[1], y=r[2], z=r[3], stream=420.0, solid=0, rx=0.0, ry=0.0, rz=0.0, lo=r[4], hi=r[5])
     props = [old[k] for k in sorted(old)]
+    with open(boxes, 'w') as f:                     # first of all: where the pieces belong stands nowhere else
+        json.dump(props, f)
     where, stream = shared([(p['name'], os.path.getsize(f'{a["out"]}/{p["name"]}.zdr'), p['x'], p['y']) for p in props], a['alone']), a['stream']
     if len(set(where.values())) > a['groups']:
         sys.exit(f'{len(set(where.values()))} shared files, but only {a["groups"]} may be made: nothing installed')
@@ -736,8 +739,6 @@ def register(a, rows, done):
         f.write(data)
     with open(a['list'], 'w') as f:
         json.dump({'format': 'gta6-ocean-bridge-addon-v1', 'props': [{k: v for k, v in p.items() if k not in ('lo', 'hi')} for p in props]}, f, indent=1)
-    with open(boxes, 'w') as f:
-        json.dump(props, f)
 
 
 if __name__ == '__main__':
