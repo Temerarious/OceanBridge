@@ -126,59 +126,63 @@ def start(vise, folder, matches, mats, keep, write):
 def one(f):
     """changes one file; how many parts went from which material to which, the area that keeps its old layout, and all of it"""
     done, stiff, painted = collections.Counter(), 0.0, 0.0
-    place, parts = MATCH['at'].get(f), iter(MATCH['files'].get(f) or [])
     raw = open(f'{FOLDER}/{f}', 'rb').read()
     r = ZDR.Resource(raw[16:], struct.unpack_from('<I', raw, 8)[0] & 0x7FFFFFF0)
     gfx = bytearray(r.gfx)
-    d = ZDR.Drawable(r, r.sp(r.sp(0x30)) if f.endswith('.zdd') else 0)
-    shaders = r.sp(d.group + 16)
-    for m in next((l for l in d.lods if l), []):
-        for g, s in zip(m.geometries, m.shaders):
-            t = D.corners(bytes(r.gfx[g.ib.data:g.ib.data + g.ib.count * g.ib.stride]))
-            pos = next((o for slot, o, _, _ in g.slots if slot == 0), None)
-            if len(t) < 2 or pos is None:
-                continue
-            picture, old, area = next(parts)
-            n = D._vertices(g)
-            v = D.positions(r.gfx, g.vb.data, n, pos)
-            h = r.sp(shaders + 8 * s)
-            rec = DW.texture_records(r, h)
-            if d.shader_names[s] != SHADER or r.sys[h + 0x39] or any(rec.get(k) is None for k in (DIFFUSE, SHINE, BUMP, GRAIN)):
-                continue
-            assert ZDR.u64(r.sys, rec[DIFFUSE] + 8) == picture, f'{f}: the matches are older than the file'
-            key, name = max(old, key=old.get) if old else (f, f)     # cut triangles have no match
-            now, kind = BY.get(picture), kind_of(name) if old else None
-            if now is None:                                      # a picture of the old map: only plain walls, the rest shows windows, signs, paint
-                tri = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
-                size = np.linalg.norm(tri, axis=1)
-                if kind not in PLAIN or key in MATCH['sheets'] or key not in MATCH['colours'] or MIXED.search(name) or size[np.abs(tri[:, 2]) < .5 * size].sum() < .6 * size.sum():
+    at_all = [r.sp(r.sp(0x30) + 8 * i) for i in range(struct.unpack_from('<H', r.sys, 0x38)[0])] if f.endswith('.zdd') else [0]
+    assert len(at_all) == len(MATCH['files'][f]), f
+    for p, (place, parts) in zip(at_all, MATCH['files'][f]):
+        if place is None:
+            continue
+        parts, d = iter(parts), ZDR.Drawable(r, p)
+        shaders = r.sp(d.group + 16)
+        for m in next((l for l in d.lods if l), []):
+            for g, s in zip(m.geometries, m.shaders):
+                t = D.corners(bytes(r.gfx[g.ib.data:g.ib.data + g.ib.count * g.ib.stride]))
+                pos = next((o for slot, o, _, _ in g.slots if slot == 0), None)
+                if len(t) < 2 or pos is None:
                     continue
-            if kind is None and now in WRONG:
-                kind = 'concrete'
-            if kind is None or now == GLASS and not DARK.search(name) and (key in MATCH['sheets'] or name not in SEEN and kind != 'concrete'):
-                continue
-            at = r.sp(h + 8) + 8
-            q = list(struct.unpack_from('<60f', r.sys, at))
-            colour = MATCH['colours'].get(key)
-            want = linear(MATS[now]['mean']) * q[40:43] if now is not None and (key in MATCH['sheets'] or colour is None) else linear(colour)
-            kind, i = choose(name, kind, want, MATS)
-            new, metres, dull = MATS[i], *KINDS[kind][1:]
-            slot = next((x for x in g.slots if x[0] == 28), None)
-            if slot and slot[3] == 38 and slot[2] == 4:
-                here = g.vb.data + slot[1]
-                uv = np.frombuffer(r.gfx, '<i2', 2 * n, here).reshape(-1, 2) / 32767 * 4
-                uv, good, left = laid_out(v + place, t, uv, metres)
-                painted, stiff = painted + good + left, stiff + left
-                gfx[here:here + 4 * n] = np.clip(np.rint(uv / 4 * 32767), -32767, 32767).astype('<i2').tobytes()
-            for k, w in ((DIFFUSE, 'dif'), (SHINE, 'spec'), (BUMP, 'bump'), (GRAIN, 'detail')):
-                own, short = MATT if dull and w == 'spec' else new[w]
-                struct.pack_into('<Q', r.sys, rec[k] + 8, own)
-                struct.pack_into('<I', r.sys, rec[k] - 8, short)
-            stock = struct.unpack('<60f', bytes.fromhex(new['consts']))
-            q[3], q[44:48] = stock[3], stock[44:48]
-            q[40:43] = np.clip(want / np.maximum(linear(new['mean']), .003), .02, 1.0).tolist()
-            struct.pack_into('<60f', r.sys, at, *q)
-            done[now, i] += 1
+                picture, old, area = next(parts)
+                n = D._vertices(g)
+                v = D.positions(r.gfx, g.vb.data, n, pos)
+                h = r.sp(shaders + 8 * s)
+                rec = DW.texture_records(r, h)
+                if d.shader_names[s] != SHADER or r.sys[h + 0x39] or any(rec.get(k) is None for k in (DIFFUSE, SHINE, BUMP, GRAIN)):
+                    continue
+                assert ZDR.u64(r.sys, rec[DIFFUSE] + 8) == picture, f'{f}: the matches are older than the file'
+                key, name = max(old, key=old.get) if old else (f, f)     # cut triangles have no match
+                now, kind = BY.get(picture), kind_of(name) if old else None
+                if now is None:                                      # a picture of the old map: only plain walls, the rest shows windows, signs, paint
+                    tri = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+                    size = np.linalg.norm(tri, axis=1)
+                    if kind not in PLAIN or key in MATCH['sheets'] or key not in MATCH['colours'] or MIXED.search(name) or size[np.abs(tri[:, 2]) < .5 * size].sum() < .6 * size.sum():
+                        continue
+                if kind is None and now in WRONG:
+                    kind = 'concrete'
+                if kind is None or now == GLASS and not DARK.search(name) and (key in MATCH['sheets'] or name not in SEEN and kind != 'concrete'):
+                    continue
+                at = r.sp(h + 8) + 8
+                q = list(struct.unpack_from('<60f', r.sys, at))
+                colour = MATCH['colours'].get(key)
+                want = linear(MATS[now]['mean']) * q[40:43] if now is not None and (key in MATCH['sheets'] or colour is None) else linear(colour)
+                kind, i = choose(name, kind, want, MATS)
+                new, metres, dull = MATS[i], *KINDS[kind][1:]
+                slot = next((x for x in g.slots if x[0] == 28), None)
+                if slot and slot[3] == 38 and slot[2] == 4:
+                    here = g.vb.data + slot[1]
+                    uv = np.frombuffer(r.gfx, '<i2', 2 * n, here).reshape(-1, 2) / 32767 * 4
+                    uv, good, left = laid_out(v + place, t, uv, metres)
+                    painted, stiff = painted + good + left, stiff + left
+                    gfx[here:here + 4 * n] = np.clip(np.rint(uv / 4 * 32767), -32767, 32767).astype('<i2').tobytes()
+                for k, w in ((DIFFUSE, 'dif'), (SHINE, 'spec'), (BUMP, 'bump'), (GRAIN, 'detail')):
+                    own, short = MATT if dull and w == 'spec' else new[w]
+                    struct.pack_into('<Q', r.sys, rec[k] + 8, own)
+                    struct.pack_into('<I', r.sys, rec[k] - 8, short)
+                stock = struct.unpack('<60f', bytes.fromhex(new['consts']))
+                q[3], q[44:48] = stock[3], stock[44:48]
+                q[40:43] = np.clip(want / np.maximum(linear(new['mean']), .003), .02, 1.0).tolist()
+                struct.pack_into('<60f', r.sys, at, *q)
+                done[now, i] += 1
     if done and WRITE:
         os.makedirs(KEEP, exist_ok=True)
         if not os.path.exists(f'{KEEP}/{f}'):
