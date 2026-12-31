@@ -388,6 +388,7 @@ void tick_mod() {
     if (!path_injector_active() && !g_data_dir.empty()) {
         path_injector_apply(logf, g_data_dir + L"\\ls_paths.bin");
     }
+    path_injector_watch(logf);
 
     g_streamer.tick();
 

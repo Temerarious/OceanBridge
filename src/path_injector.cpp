@@ -102,6 +102,7 @@ static_assert(sizeof(DiskLink) == 12, "DiskLink size mismatch");
 struct OwnedRegion {
     uint16_t region_idx = 0;
     uint32_t orig_slot = 0;
+    uintptr_t seen = 0;
     EnginePathRegion header{};
     std::vector<EnginePathNode> nodes;
     std::vector<EnginePathLink> links;
@@ -121,6 +122,21 @@ bool seh_write(uintptr_t addr, const void* src, size_t n) {
     if (addr < 0x10000) return false;
     __try { std::memcpy(reinterpret_cast<void*>(addr), src, n); return true; }
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+// How many regions stand now, and for how many the game has a file.
+void log_slots(LogFn log, uintptr_t pf) {
+    uint32_t kinds[2] = {};
+    uint32_t stand = 0;
+    for (uint32_t i = 0; i < kMaxRegions; ++i) {
+        uintptr_t p = 0;
+        uint32_t slot = 0;
+        if (!seh_read(pf + kRegionsOffset + static_cast<uintptr_t>(i) * 8, &p, 8) ||
+            !seh_read(pf + kRegionSlotOffset + static_cast<uintptr_t>(i) * 4, &slot, 4)) return;
+        if (p) ++stand;
+        ++kinds[path_region_has_file(slot) ? 1 : 0];
+    }
+    log("path-injector: %u of %u regions stand, the game has files for %u", stand, kMaxRegions, kinds[1]);
 }
 
 } // namespace
@@ -165,28 +181,58 @@ bool path_injector_apply(LogFn log, const std::wstring& bin_path) {
     }
 
     g_pf_ptr = pf;
+    if (log) log_slots(log, pf);
     uint32_t installed = 0;
     size_t total_nodes = 0, total_links = 0;
 
-    for (uint32_t r = 0; r < region_count; ++r) {
-        uint16_t ridx = 0, n_nodes = 0;
+    struct DiskRegion {
+        uint16_t ridx = 0;
+        std::vector<DiskNode> nodes;
+        std::vector<DiskLink> links;
+    };
+    std::vector<DiskRegion> disk(region_count);
+    std::vector<uint16_t> wanted;
+    for (auto& d : disk) {
+        uint16_t n_nodes = 0;
         uint32_t n_links = 0;
-        in.read(reinterpret_cast<char*>(&ridx), 2);
+        in.read(reinterpret_cast<char*>(&d.ridx), 2);
         in.read(reinterpret_cast<char*>(&n_nodes), 2);
         in.read(reinterpret_cast<char*>(&n_links), 4);
-        if (!in || ridx >= kMaxRegions) break;
-
-        std::vector<DiskNode> dnodes(n_nodes);
-        std::vector<DiskLink> dlinks(n_links);
-        if (n_nodes) in.read(reinterpret_cast<char*>(dnodes.data()), n_nodes * sizeof(DiskNode));
-        if (n_links) in.read(reinterpret_cast<char*>(dlinks.data()), n_links * sizeof(DiskLink));
-        if (!in) break;
-
-        // NEVER overwrite an existing base-map region!
-        uintptr_t existing = 0;
-        if (!seh_read(pf + kRegionsOffset + static_cast<uintptr_t>(ridx) * 8, &existing, 8) || existing != 0) {
-            continue;
+        if (!in || d.ridx >= kMaxRegions || n_links > 65535) {
+            if (log) log("path-injector: damaged path region file, nothing installed");
+            g_active = true;
+            return false;
         }
+        d.nodes.resize(n_nodes);
+        d.links.resize(n_links);
+        if (n_nodes) in.read(reinterpret_cast<char*>(d.nodes.data()), n_nodes * sizeof(DiskNode));
+        if (n_links) in.read(reinterpret_cast<char*>(d.links.data()), n_links * sizeof(DiskLink));
+        wanted.push_back(d.ridx);
+    }
+
+    std::vector<uint8_t> free_slots(kMaxRegions, 0);
+    for (uint32_t i = 0; i < kMaxRegions; ++i) {
+        uintptr_t p = 0;
+        uint32_t slot = 0;
+        free_slots[i] = seh_read(pf + kRegionsOffset + static_cast<uintptr_t>(i) * 8, &p, 8) &&
+                        seh_read(pf + kRegionSlotOffset + static_cast<uintptr_t>(i) * 4, &slot, 4) &&
+                        !p && !path_region_has_file(slot);
+    }
+    const std::vector<uint16_t> number = path_region_numbers(wanted, free_slots);
+    if (!in || number.empty()) {
+        if (log) log("path-injector: path region file cut short or no free regions, nothing installed");
+        g_active = true;
+        return false;
+    }
+    uint32_t moved = 0;
+
+    for (const auto& d : disk) {
+        const uint16_t ridx = number[d.ridx];
+        const uint16_t n_nodes = static_cast<uint16_t>(d.nodes.size());
+        const uint32_t n_links = static_cast<uint32_t>(d.links.size());
+        const auto& dnodes = d.nodes;
+        const auto& dlinks = d.links;
+        if (ridx != d.ridx) ++moved;
 
         auto* own = new OwnedRegion();
         own->region_idx = ridx;
@@ -215,10 +261,14 @@ bool path_injector_apply(LogFn log, const std::wstring& bin_path) {
             for (uint8_t k = 0; k < dnodes[i].link_count; ++k) {
                 const uint32_t li = static_cast<uint32_t>(dnodes[i].first_link) + k;
                 if (li >= n_links) break;
+                if (dlinks[li].dst_region >= kMaxRegions || number[dlinks[li].dst_region] == kNoRegion) {
+                    en.link_count = k; // the rest of this node's links stay out
+                    break;
+                }
                 auto& el = own->links[li];
                 std::memset(&el, 0, sizeof(el));
                 el.src_node_id = src_id;
-                el.dst_node_id = static_cast<uint32_t>(dlinks[li].dst_region) |
+                el.dst_node_id = static_cast<uint32_t>(number[dlinks[li].dst_region]) |
                                  (static_cast<uint32_t>(dlinks[li].dst_node) << 16);
                 el.cost_or_len = 1.5f; // < 3.0f so GPS routing is enabled on every road link
                 el.link_flags = 0x00000448u;
@@ -241,6 +291,7 @@ bool path_injector_apply(LogFn log, const std::wstring& bin_path) {
         seh_write(pf + kRegionsOffset + static_cast<uintptr_t>(ridx) * 8, &hdr_ptr, 8);
         seh_write(pf + kRegionSlotOffset + static_cast<uintptr_t>(ridx) * 4, &valid_slot, 4);
 
+        own->seen = hdr_ptr;
         g_owned.push_back(own);
         ++installed;
         total_nodes += n_nodes;
@@ -337,8 +388,8 @@ bool path_injector_apply(LogFn log, const std::wstring& bin_path) {
 
     g_active = true;
     if (log) {
-        log("path-injector: installed %u add-on road regions (%zu nodes, %zu links) into CPathFind",
-            installed, total_nodes, total_links);
+        log("path-injector: installed %u add-on road regions (%zu nodes, %zu links) into CPathFind, %u of them under a free number",
+            installed, total_nodes, total_links, moved);
     }
     return true;
 }
@@ -347,14 +398,33 @@ void path_injector_restore(LogFn log) {
     if (!g_owned.empty() && g_pf_ptr >= 0x10000) {
         const uintptr_t zero_ptr = 0;
         for (auto* own : g_owned) {
+            // A region that the game has filled itself since then is not ours to empty.
+            uintptr_t p = 0;
+            if (!seh_read(g_pf_ptr + kRegionsOffset + static_cast<uintptr_t>(own->region_idx) * 8, &p, 8) ||
+                p != reinterpret_cast<uintptr_t>(&own->header)) continue;
             seh_write(g_pf_ptr + kRegionsOffset + static_cast<uintptr_t>(own->region_idx) * 8, &zero_ptr, 8);
             seh_write(g_pf_ptr + kRegionSlotOffset + static_cast<uintptr_t>(own->region_idx) * 4, &own->orig_slot, 4);
-            delete own;
         }
+        for (auto* own : g_owned) delete own;
         if (log) log("path-injector: restored %zu CPathFind slots cleanly", g_owned.size());
     }
     g_owned.clear();
     g_active = false;
+}
+
+void path_injector_watch(LogFn log) {
+    if (!g_active || g_pf_ptr < 0x10000 || !log) return;
+    for (auto* own : g_owned) {
+        uintptr_t p = 0;
+        if (!seh_read(g_pf_ptr + kRegionsOffset + static_cast<uintptr_t>(own->region_idx) * 8, &p, 8)) return;
+        if (p == own->seen) continue;
+        own->seen = p;
+        EnginePathRegion reg{};
+        const bool ours = p == reinterpret_cast<uintptr_t>(&own->header);
+        if (p && !ours) seh_read(p, &reg, sizeof(reg));
+        log("path-injector: region %u is now %s (%u nodes, ours has %zu)", own->region_idx,
+            ours ? "ours" : p ? "the game's own" : "empty", ours ? own->header.node_count : reg.node_count, own->nodes.size());
+    }
 }
 
 bool path_injector_active() {

@@ -1,5 +1,6 @@
 #include "bridge_math.hpp"
 #include "map_builder.hpp"
+#include "path_injector.hpp"
 #include "population_shifter.hpp"
 
 #include <windows.h>
@@ -139,6 +140,19 @@ int main(int argc, char** argv) {
         obridge::share_turns(w, 0);
         CHECK(w.empty(), "No room must mean no turns");
     }
+    // Road regions keep out of the ones the game has a file for, and no two share a number.
+    CHECK(!obridge::path_region_has_file(0x003FFFFFu) && !obridge::path_region_has_file(0xFFFFFFFFu), "marker means no file");
+    CHECK(obridge::path_region_has_file(0x01C036A8u), "a file number means a file");
+    {
+        const std::vector<uint8_t> free_slots = {1, 0, 1, 0, 1, 1};
+        const auto n = obridge::path_region_numbers({0, 1, 3, 4}, free_slots);
+        CHECK(n.size() == 6 && n[0] == 0 && n[4] == 4, "free regions keep their number");
+        CHECK(n[1] == 2 && n[3] == 5, "others get free numbers that nobody wants");
+        CHECK(n[2] == obridge::kNoRegion && n[5] == obridge::kNoRegion, "unwanted regions get none");
+        CHECK(obridge::path_region_numbers({0, 1, 2, 3, 4, 5}, free_slots).empty(), "too few free regions");
+        CHECK(obridge::path_region_numbers({9}, free_slots).empty(), "region outside the table");
+    }
+
     std::printf("ALL BRIDGE CHECKS PASSED (length=%.0fm, clearance=%.1fm, max_grade=%.2f%%, decks=%zu, pylons=%zu)\n",
                 L, at_edge.z, max_grade * 100.0, decks.size(), pylons.size());
     return 0;
