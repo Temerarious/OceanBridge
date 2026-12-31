@@ -99,6 +99,46 @@ int main(int argc, char** argv) {
         CHECK(!obridge::parse_lazy_tile_name(L"00_ls_land.json", cx, cy), "Standard addon manifests must not be treated as lazy tiles");
         CHECK(!obridge::parse_lazy_tile_name(L"properties.json", cx, cy), "properties.json must not be treated as a lazy tile");
     }
+    // Verify that a piece asked for because of the point ahead is not removed again at once
+    {
+        obridge::PlacedProp house{}, bush{};
+        bush.plant = true;
+        const double reach = 700.0, slack = 250.0;
+        for (double from_player = 0.0; from_player < 1000.0; from_player += 1.0) {
+            const double from_ahead = std::fabs(from_player - 120.0);
+            for (const auto* p : {&house, &bush}) {
+                const double counted = obridge::counted_distance(*p, from_player, from_ahead);
+                CHECK(counted > reach || !obridge::out_of_reach(counted, reach, slack), "A piece near enough to be asked for must be allowed to stay");
+            }
+        }
+        CHECK(obridge::counted_distance(house, 800.0, 680.0) == 680.0 && obridge::counted_distance(bush, 800.0, 680.0) == 800.0, "Only the map is measured from ahead");
+        CHECK(obridge::out_of_reach(785.0, reach, slack) && !obridge::out_of_reach(783.0, reach, slack), "A piece must go once it is clearly out of reach");
+    }
+
+    // Verify that plants cannot hold up roads and buildings
+    {
+        obridge::PlacedProp grass{}, road{};
+        grass.plant = true;
+        std::vector<obridge::WantedPiece> w;
+        for (int i = 0; i < 40; ++i) w.emplace_back(0.1, &grass);
+        for (int i = 0; i < 30; ++i) w.emplace_back(0.5 + i * 0.01, &road);
+        auto count_map = [&] { size_t n = 0; for (const auto& x : w) n += !x.second->plant; return n; };
+        obridge::share_turns(w, 24);
+        CHECK(w.size() == 24 && count_map() == 18 && !w.front().second->plant && w.front().first == 0.5, "The map must go first and keep most turns while grass waits");
+        w.clear();
+        for (int i = 0; i < 40; ++i) w.emplace_back(0.1, &grass);
+        w.emplace_back(0.5, &road);
+        obridge::share_turns(w, 24);
+        CHECK(w.size() == 24 && count_map() == 1, "Plants must get the turns the map leaves over");
+        w.assign(40, {0.1, &grass});
+        obridge::share_turns(w, 24);
+        CHECK(w.size() == 24, "Plants must get every turn when no map piece waits");
+        w = {{0.1, &grass}, {0.5, &road}};
+        obridge::share_turns(w, 1);
+        CHECK(w.size() == 1 && count_map() == 1, "The last free place must go to the map");
+        obridge::share_turns(w, 0);
+        CHECK(w.empty(), "No room must mean no turns");
+    }
     std::printf("ALL BRIDGE CHECKS PASSED (length=%.0fm, clearance=%.1fm, max_grade=%.2f%%, decks=%zu, pylons=%zu)\n",
                 L, at_edge.z, max_grade * 100.0, decks.size(), pylons.size());
     return 0;

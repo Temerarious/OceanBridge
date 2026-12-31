@@ -4,8 +4,10 @@
 #include "boundary_patch.hpp"
 #include "loader_bridge.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace obridge {
@@ -49,6 +51,25 @@ bool parse_addon_json(const std::string& json, AddonManifest& out);
 // "20_ls_plants_36_49.json" or "tile_-36_49.json" without loading their JSON at startup.
 constexpr double kTileCellSize = 254.0;
 bool parse_lazy_tile_name(const std::wstring& filename, int& out_cx, int& out_cy);
+
+// How far a piece counts as being. The map is also measured from a point ahead on the way, so it is
+// there in time. Asking for a piece, removing it and making room must all use this same distance:
+// otherwise a piece asked for because of the point ahead is removed at once and asked for again.
+inline double counted_distance(const PlacedProp& p, double from_player, double from_ahead) {
+    return p.plant ? from_player : std::min(from_player, from_ahead);
+}
+inline bool out_of_reach(double counted, double reach, double slack) {
+    return counted > reach + std::min(slack, reach * 0.12);
+}
+
+// Each pass asks for a few pieces only. Plants stand so close together that they could take every
+// turn and keep the road and the buildings ahead waiting, so they get a small share while any
+// solid piece waits, and all of the rest otherwise.
+constexpr size_t kTurnsPerPass = 24;
+constexpr size_t kPlantTurnsWhileMapWaits = 6;
+using WantedPiece = std::pair<double, PlacedProp*>;  // how urgent (lower first), and which
+// `wanted` comes in sorted; leaves at most `turns` pieces, the map before the plants.
+void share_turns(std::vector<WantedPiece>& wanted, size_t turns);
 
 struct LazyTile {
     std::wstring path;

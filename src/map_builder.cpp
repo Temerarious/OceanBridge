@@ -630,6 +630,17 @@ void MapBuilder::take_arrivals() {
     }
 }
 
+void share_turns(std::vector<WantedPiece>& wanted, size_t turns) {
+    std::vector<WantedPiece> map, plants;
+    for (const auto& w : wanted) (w.second->plant ? plants : map).push_back(w);
+    size_t for_plants = std::min(plants.size(), turns);
+    if (!map.empty()) for_plants = std::min({for_plants, kPlantTurnsWhileMapWaits, turns / 4});
+    const size_t for_map = std::min(map.size(), turns - for_plants);
+    for_plants = std::min(plants.size(), turns - for_map);  // turns the map leaves over
+    wanted.assign(map.begin(), map.begin() + for_map);
+    wanted.insert(wanted.end(), plants.begin(), plants.begin() + for_plants);
+}
+
 void MapBuilder::update_streaming(const Vec3f& player_pos) {
     update_lazy_tiles(player_pos);
     take_arrivals();
@@ -659,10 +670,17 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
 
     int spawned_this_tick = 0;
     int on_their_way = 0;
-    for (const auto& p : props_) on_their_way += p.asked != 0;
+    int plants_on_their_way = 0;
+    for (const auto& p : props_) {
+        on_their_way += p.asked != 0;
+        plants_on_their_way += p.asked != 0 && p.plant;
+    }
     for (const auto& t : tiles_) {
         if (!t.loaded) continue;
-        for (const auto& p : t.props) on_their_way += p.asked != 0;
+        for (const auto& p : t.props) {
+            on_their_way += p.asked != 0;
+            plants_on_their_way += p.asked != 0 && p.plant;
+        }
     }
     // Nearest first, shifted 120 m ahead along travel direction for non-plant roads/terrain/buildings
     // without expanding the total held-model radius (preserves Loop 1/2 zero-crash pool headroom).
@@ -671,9 +689,8 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
         for (auto& p : list) {
             const double reach = p.stream_radius > 0 ? p.stream_radius : stream_radius_;
             const double d = std::hypot(p.pos.x - player_pos.x, p.pos.y - player_pos.y);
-            const double d_ahead = p.plant ? d : std::hypot(p.pos.x - look_x, p.pos.y - look_y);
-            const double eff_d = std::min(d, d_ahead);
-            if (p.spawned && d > reach + std::min(despawn_radius_ - stream_radius_, reach * 0.12)) despawn_prop(p);
+            const double eff_d = counted_distance(p, d, std::hypot(p.pos.x - look_x, p.pos.y - look_y));
+            if (p.spawned && out_of_reach(eff_d, reach, despawn_radius_ - stream_radius_)) despawn_prop(p);
             else if (!p.spawned && !p.asked && eff_d > reach) give_back(p);
             else if (!p.spawned && !p.asked) {
                 const double prio = p.plant
@@ -720,7 +737,8 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
             auto consider = [&](std::vector<PlacedProp>& list) {
                 for (auto& p : list) {
                     if (!p.spawned) continue;
-                    const double share = std::hypot(p.pos.x - player_pos.x, p.pos.y - player_pos.y) / (p.stream_radius > 0 ? p.stream_radius : stream_radius_) + (p.plant ? 0.35 : 0.0);
+                    const double share = counted_distance(p, std::hypot(p.pos.x - player_pos.x, p.pos.y - player_pos.y),
+                                                          std::hypot(p.pos.x - look_x, p.pos.y - look_y)) / (p.stream_radius > 0 ? p.stream_radius : stream_radius_) + (p.plant ? 0.35 : 0.0);
                     if (share > most) most = share, last = &p;
                 }
             };
@@ -732,8 +750,10 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
             despawn_prop(*last);
         }
     }
-    if (wanted.size() > room) wanted.resize(room);
-    if (wanted.size() > 24) wanted.resize(24);
+    share_turns(wanted, std::min(room, kTurnsPerPass));
+    const bool map_waits = !wanted.empty() && !wanted.front().second->plant;
+    constexpr int kOnTheirWay = static_cast<int>(kTurnsPerPass);
+    constexpr int kPlantsOnTheirWay = static_cast<int>(kPlantTurnsWhileMapWaits);
     for (const auto& w : wanted) {
         auto& p = *w.second;
         const int lod = static_cast<int>(p.stream_radius > 1000.0 ? p.stream_radius * 1.2 : 1200.0);
@@ -744,10 +764,12 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
             const bool vis_ok = !p.visual_hash64 || native_has_model_loaded(p.visual_hash64);
             const bool col_ok = !p.collision_hash64 || native_has_model_loaded(p.collision_hash64);
             if (vis_ok && !p.collision_hash64) {
-                if (on_their_way >= 24) break;
+                if (on_their_way >= kOnTheirWay) break;
+                if (p.plant && map_waits && plants_on_their_way >= kPlantsOnTheirWay) continue;
                 if (native_ask_static_object(p.visual_hash64, {p.pos.x, p.pos.y, p.pos.z + static_cast<float>(p.low)})) {
                     p.asked = GetTickCount64();
                     ++on_their_way;
+                    plants_on_their_way += p.plant;
                 }
             } else if (vis_ok && col_ok) {
                 constexpr float kD2R = static_cast<float>(kPi / 180.0);
