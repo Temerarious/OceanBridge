@@ -39,24 +39,37 @@ def points(t, step=.4):
     return np.concatenate(out) if out else np.zeros((0, 3))
 
 
-def level(t):
+def level(t, least=.7):
     """the faces that one can stand on"""
     n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
-    return t[np.abs(n[:, 2]) > .7 * np.maximum(np.linalg.norm(n, axis=1), 1e-9)]
+    return t[np.abs(n[:, 2]) > least * np.maximum(np.linalg.norm(n, axis=1), 1e-9)]
 
 
-def lower(z, floor, step=STEP):
-    """the land `z` kept under the surface heights `floor` (inf: none there)"""
-    has = np.isfinite(floor)
-    under = np.where(~reach(~has, step, np.maximum), UNDER, BESIDE)
-    most = np.where(has, DEEP_ROAD, BANK)
-    wide, tall = np.pad(floor, step, constant_values=np.inf), z.copy()
-    h, w = z.shape
-    for i in range(2 * step + 1):
-        for j in range(2 * step + 1):                             # a surface far below (at a cliff, a wall) doesn't count
-            near = wide[i:i + h, j:j + w]
-            tall = np.where(z - near <= most, np.minimum(tall, near - under), tall)
-    return tall.astype(z.dtype)
+def spread(floor, cell, height, step=.8):
+    """adds the deep surface cells that go on from a surface in `floor`, one after the other, without a jump of more than `step`"""
+    o = np.argsort(cell)
+    cell, height = cell[o], height[o]
+    flat, w = floor.reshape(-1), floor.shape[1]
+    todo = ~np.isfinite(flat[cell])
+    sides = [a * w + b for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]
+    new = np.zeros(len(cell), bool)
+    for s in sides:
+        at = np.clip(cell + s, 0, flat.size - 1)
+        new |= todo & (np.abs(flat[at] - height) < step)
+    count = 0
+    while new.any():
+        i = np.flatnonzero(new)
+        flat[cell[i]] = height[i]
+        todo[i] = False
+        count += len(i)
+        new = np.zeros(len(cell), bool)
+        for s in sides:
+            j = np.searchsorted(cell, cell[i] + s)
+            ok = j < len(cell)
+            a, j = i[ok], j[ok]
+            ok = (cell[j] == cell[a] + s) & todo[j] & (np.abs(height[j] - height[a]) < step)
+            new[j[ok]] = True
+    return count
 
 
 def drawn_land(z):
@@ -66,6 +79,20 @@ def drawn_land(z):
     a, b = i.astype(int), j.astype(int)
     u, v = (i - a)[:, None], (j - b)[None]
     return k[np.ix_(a, b)] * (1 - u) * (1 - v) + k[np.ix_(a + 1, b)] * u * (1 - v) + k[np.ix_(a, b + 1)] * (1 - u) * v + k[np.ix_(a + 1, b + 1)] * u * v
+
+
+def lower(z, floor, step=STEP):
+    """the land `z` kept under the surface heights `floor` (inf: none there)
+
+    Every point gives way by as much as the drawn land sticks out near it, not down to the height of the surface: so a slope stays a slope."""
+    has = np.isfinite(floor)
+    under = np.where(~reach(~has, step, np.maximum), UNDER, BESIDE)
+    over = np.where(has, drawn_land(z) - np.where(has, floor, 0), 0)
+    out = np.where(has & (over <= DEEP_ROAD), np.maximum(over + under, 0), 0)      # a surface far below (at a cliff, a wall) doesn't count
+    own = np.where(has, z - np.where(has, floor, 0), 0)
+    out = np.maximum(out, np.where(has & (own <= DEEP_ROAD), np.maximum(own + under, 0), 0))
+    beside = reach(np.where(over <= BANK, out, 0), step, np.maximum)
+    return (z - np.where(has, reach(out, step, np.maximum), beside)).astype(z.dtype)
 
 
 def start(z, x0, y0, layers, vise):
@@ -80,13 +107,14 @@ def surfaces(job):
     """(cells, heights) of the surfaces of one file that the land could cover, only where one can also stand"""
     import ls_drawn as D
     path, places = job
-    cells, heights, loose = [], [], 0
+    cells, heights, loose, deep = [], [], 0, []
+    least = .35 if os.path.basename(path).startswith('lse') else .7       # hillsides are steeper than streets
     for key, parts in D.models(path, DW, ZDR).items():
         at = places.get(key)
         if at is None:
             continue
         for t, _, _, opaque in parts:
-            t = level(t.astype(float)) if opaque else t[:0]
+            t = level(t.astype(float), least) if opaque else t[:0]
             if not len(t):
                 continue
             p = points(t) + at
@@ -107,15 +135,18 @@ def surfaces(job):
             lz, lm = np.asarray(LZ[box])[r, c], np.asarray(LM[box])[r, c]
             hit = np.abs(lz - p[:, None]) < .4
             road = (hit & np.isin(lm, PAVED)).any(1)
-            ok = hit.any(1) & (road | (d > -DEEP))
             loose += int((~hit.any(1)).sum())
-            cell = (r[ok] + r0) * Z.shape[1] + c[ok] + c0
+            cell = (r + r0) * Z.shape[1] + c + c0
+            low = hit.any(1) & ~road & (d <= -DEEP)
+            deep.append(np.stack([cell[low], p[low]]))
+            ok = hit.any(1) & (road | (d > -DEEP))
+            cell = cell[ok]
             o = np.lexsort((p[ok], cell))
             cell, first = np.unique(cell[o], return_index=True)
             cells.append(cell)
             heights.append(p[ok][o][first])
     none = np.zeros(0)
-    return np.concatenate(cells + [none.astype(int)]), np.concatenate(heights + [none]), loose
+    return np.concatenate(cells + [none.astype(int)]), np.concatenate(heights + [none]), loose, np.concatenate(deep + [np.zeros((2, 0))], 1)
 
 
 def main(land, stream, lists, layers, vise, out):
@@ -134,12 +165,17 @@ def main(land, stream, lists, layers, vise, out):
                 where[p['name']] = where[rhash.joaat(p['name'])] = np.array([p['x'], p['y'], p['z']])
         jobs += [(f'{stream}/{folder}/{f}', where) for f in sorted(os.listdir(f'{stream}/{folder}')) if f.endswith(('.zdr', '.zdd'))]
     floor = np.full(z.size, np.inf, '<f4')
-    loose = 0
+    loose, deep = 0, []
     with ProcessPoolExecutor(6, initializer=start, initargs=(flat, x0, y0, layers, vise)) as ex:
-        for cell, p, n in ex.map(surfaces, jobs, chunksize=16):
+        for cell, p, n, d in ex.map(surfaces, jobs, chunksize=16):
             floor[cell] = np.minimum(floor[cell], p)
             loose += n
+            deep.append(d)
     floor = floor.reshape(z.shape)
+    deep = np.concatenate(deep, 1)
+    deep = deep[:, np.lexsort((deep[1], deep[0]))]
+    cell, first = np.unique(deep[0].astype(int), return_index=True)
+    print('deeper hillside that goes on from a surface:', spread(floor, cell, deep[1][first].astype('<f4')), 'of', len(cell), 'm2')
     print(round(time.time() - t0), 's', len(jobs), 'files,', int(np.isfinite(floor).sum()), 'm2 of surface at the land; points drawn but not solid, left alone:', loose, flush=True)
     new = np.empty_like(z)
     e, w = 8, 1024

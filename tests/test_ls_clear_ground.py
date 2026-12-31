@@ -37,7 +37,25 @@ class Clear(unittest.TestCase):
         np.testing.assert_array_equal(got[:, :12], z[:, :12])
         z, floor = self.road(bank=6.0)
         got = C.lower(z, floor)
-        np.testing.assert_array_equal(got[:, :15], z[:, :15])
+        np.testing.assert_array_equal(got[:, :12], z[:, :12])
+        self.assertGreater(got[:, :15].min(), 15.0)          # it gives way a little, but isn't pulled down to the road
+
+    def test_a_slope_beside_a_road_gets_no_step(self):
+        z = np.repeat((10 + .4 * np.arange(40.0))[None], 40, 0)
+        floor = np.full((40, 40), np.inf)
+        floor[:, 10:20] = z[:, 10:20] - .3
+        got = C.lower(z, floor)
+        self.assertFalse((C.drawn_land(got) > floor)[np.isfinite(floor)].any())
+        self.assertLess(np.abs(np.diff(got, axis=1) - .4).max(), .6)
+
+    def test_a_deep_hillside_goes_on_but_a_cellar_does_not(self):
+        floor = np.full((9, 30), np.inf, '<f4')
+        floor[:, :5] = 10
+        x = np.arange(5, 30)
+        height = np.where(x < 20, 10 - .3 * (x - 4), 0).astype('<f4')
+        cell = 4 * 30 + x
+        self.assertEqual(C.spread(floor, cell, height), 15)
+        self.assertTrue(np.isinf(floor[4, 20:]).all())
 
     def test_a_floor_far_below_a_cliff_does_not_pull_the_land_down(self):
         z, floor = self.road()
