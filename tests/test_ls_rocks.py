@@ -10,7 +10,7 @@ import ls_rocks as R  # noqa: E402
 
 class Rocks(unittest.TestCase):
     def test_kinds(self):
-        for name, kind in (("ab_canyon_rock_07", "cliff"), ("ab_peakscree_01", "scree"), ("ab_mntridge002", "scree"), ("ab_mntridge001a", None),
+        for name, kind in (("ab_canyon_rock_07", "cliff"), ("ab_peakscree_01", "scree"), ("ab_mntridge002", "soil"), ("ab_lushsoilscree", "scree"), ("ab_mudbank_003", "soil"), ("ab_mntridge001a", None),
                            ("ab_lushgrassrock3", None), ("mh_bridge_rock", None), ("im_wall33", None), ("og_erodedrock02", "cliff")):
             self.assertEqual(R.rock_kind(name), kind, name)
 
@@ -33,6 +33,12 @@ class Rocks(unittest.TestCase):
         t = R.tint([.6, .5, .3], [128, 128, 128])
         self.assertAlmostEqual(t[0], 1.0)
         self.assertAlmostEqual(t[2] / t[0], .5)
+
+    def test_only_unfit_rock_is_replaced(self):
+        rocks = {"cliff": [dict(dif=[1, 0])], "scree": [dict(dif=[2, 0])], "soil": [dict(dif=[3, 0])]}
+        self.assertFalse(R.wrong("cliff", 1, rocks))
+        self.assertTrue(R.wrong("cliff", 9, rocks))
+        self.assertTrue(R.wrong("soil", 2, rocks))
 
 
 if __name__ == "__main__":

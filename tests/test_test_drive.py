@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev" / "map"))
-from test_drive import read_loader_log, verdict
+from test_drive import kept_size, read_loader_log, verdict
 
 LOG = ("[INFO] stream sync: bound=0 addons=7743 map_types=11 failures=570\n"
        "[INFO] streaming pool headroom: ztyp=1181/7500 free, zdr=0/172000 free [LOW], zdd=186/52700 free\n")
@@ -29,6 +29,12 @@ class TestDriveVerdict(unittest.TestCase):
         self.assertTrue(verdict(None, GOOD, False, True))
         self.assertTrue(verdict(0, GOOD, False, False))
         self.assertTrue(verdict(0, read_loader_log(""), False, True))
+
+
+class Pictures(unittest.TestCase):
+    def test_the_whole_frame_is_kept_smaller_not_cut(self):
+        self.assertEqual(kept_size(2560, 1440), (1600, 900))
+        self.assertEqual(kept_size(1280, 720), (1280, 720))
 
 
 if __name__ == "__main__":

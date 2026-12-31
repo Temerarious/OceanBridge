@@ -75,9 +75,24 @@ def window_of(pid):
     return found[0] if found else None
 
 
+WIDEST = 1600                                   # pixels a kept picture is wide at most
+
+
+def real_pixels():
+    """Windows then tells true sizes. On a screen scaled to 200% it otherwise gives half of them, and a picture holds only the top left quarter."""
+    user = ctypes.windll.user32
+    user.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+    return bool(user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)))        # each screen by itself, second version
+
+
+def kept_size(w, h):
+    return (w, h) if w <= WIDEST else (WIDEST, round(h * WIDEST / w))
+
+
 def picture(hwnd, path):
     """The game's own window only, never the rest of the desktop."""
     from PIL import Image
+    real_pixels()
     user, gdi = ctypes.windll.user32, ctypes.windll.gdi32
     for f in (user.GetWindowDC, gdi.CreateCompatibleDC, gdi.CreateCompatibleBitmap, gdi.SelectObject):
         f.restype = ctypes.c_void_p
@@ -99,7 +114,7 @@ def picture(hwnd, path):
     gdi.DeleteDC(mem)
     user.ReleaseDC(wt.HWND(hwnd), dc)
     if ok:
-        Image.frombuffer("RGB", (w, h), buf, "raw", "BGRX", 0, 1).save(path)
+        Image.frombuffer("RGB", (w, h), buf, "raw", "BGRX", 0, 1).resize(kept_size(w, h), Image.LANCZOS).save(path)
     return bool(ok)
 
 

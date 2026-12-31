@@ -4,8 +4,9 @@ The first conversion kept the old map's rock pictures, one stretched over seven 
 picture on about four metres, with relief and grain of their own. The picture is therefore repeated twice as often: twice exactly,
 so that it still runs on from one piece to the next.
 
-usage: ls_rocks.py <folder of pieces> <matches.pkl> <rocks.json> <VISE scripts> <keep the old files in> [write] [only names that start with this, ...]
-rocks.json: {"cliff": [...], "scree": [...]}, each {"dif", "spec", "bump", "detail": [name, number], "mean": [r, g, b]}"""
+usage: ls_rocks.py <folder of pieces> <matches.pkl> <rocks.json> <VISE scripts> <keep the old files in> [write] [again=<folder of kept files with all triangles>] [only names that start with this, ...]
+With `again` it corrects parts that already have rock: those whose rock is no longer in the list, and earth that got loose stone.
+rocks.json: {"cliff": [...], "scree": [...], "soil": [...]}, each {"dif", "spec", "bump", "detail": [name, number], "mean": [r, g, b]}"""
 import collections
 import json
 import os
@@ -22,17 +23,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ls_wall_kinds import BUMP, DIFFUSE, GRAIN, SHADER, SHINE, linear, pieces  # noqa: E402
 
 STAYS = re.compile(r'grass|veg|mntridge001a|gav_rock0[234]|coastalrock|uwrock|breaker006|bridge|metal|road|track|wall|brick|roof|tile|floor|_a$')   # green, or no rock
-SCREE = re.compile(r'breaker|scree|mntridge|mntearthrock|soil|mudbank|erodedbank|shalerock|rubblerock|redearthstones|earthstone')
+SOIL = re.compile(r'mntridge|mntearthrock|soil(?!scree)|mudbank|erodedbank')                    # earth, with a stone here and there
+SCREE = re.compile(r'breaker|scree|shalerock|rubblerock|redearthstones|earthstone')
 ROCK = re.compile(r'rock|cliff|erod|strata')
 CLEAR = .6
-RELIEF, GRAINS = 1.0, (.65, .85, 10.0, 10.0)                  # how deep; grain: strength in shine and relief, times per picture
+RELIEF, GRAINS = 1.0, (.65, .85, 10.0, 10.0)
+SOIL_RELIEF, SOIL_GRAINS = .6, (.6, .9, 20.0, 20.0)          # as the other ground of the map has them
+#                # how deep; grain: strength in shine and relief, times per picture
 
 
 def rock_kind(name):
-    """'cliff', 'scree' or None for the name of an old picture"""
+    """'cliff', 'scree', 'soil' or None for the name of an old picture"""
     if STAYS.search(name):
         return None
-    return 'scree' if SCREE.search(name) else 'cliff' if ROCK.search(name) else None
+    return 'soil' if SOIL.search(name) else 'scree' if SCREE.search(name) else 'cliff' if ROCK.search(name) else None
 
 
 def twice(uv, tris):
@@ -59,8 +63,14 @@ def tint(want, mean):
     return np.clip(t / max(t.max(), 1.0), .02, 1.0).tolist()
 
 
-def start(vise, folder, matches, rocks, keep, write):
-    global DW, ZDR, D, FOLDER, MATCH, ROCKS, KEEP, WRITE
+def wrong(kind, now, rocks):
+    """does a part of this kind that shows the picture `now` need another one?"""
+    return now not in [m['dif'][0] for m in rocks[kind]]
+
+
+def start(vise, folder, matches, rocks, keep, write, again=None):
+    global DW, ZDR, D, FOLDER, MATCH, ROCKS, KEEP, WRITE, AGAIN
+    AGAIN = again
     import ls_drawn as D
     import ls_rage9 as L
     DW, ZDR = L.tools(vise)
@@ -75,6 +85,11 @@ def one(f):
     raw = open(f'{FOLDER}/{f}', 'rb').read()
     r = ZDR.Resource(raw[16:], struct.unpack_from('<I', raw, 8)[0] & 0x7FFFFFF0)
     gfx = bytearray(r.gfx)
+    whole = r.gfx
+    if AGAIN and os.path.exists(f'{AGAIN}/{f}'):                   # the parts are counted by their triangles, some are taken out since
+        b = open(f'{AGAIN}/{f}', 'rb').read()
+        whole = ZDR.Resource(b[16:], struct.unpack_from('<I', b, 8)[0] & 0x7FFFFFF0).gfx
+        assert len(whole) == len(r.gfx), f
     ptr = [r.sp(r.sp(0x30) + 8 * i) for i in range(struct.unpack_from('<H', r.sys, 0x38)[0])] if f.endswith('.zdd') else [0]
     assert len(ptr) == len(MATCH['files'][f]), f
     for p, (place, parts) in zip(ptr, MATCH['files'][f]):
@@ -82,7 +97,7 @@ def one(f):
         shaders, changed = r.sp(d.group + 16), {}
         for m in next((x for x in d.lods if x), []):
             for g, s in zip(m.geometries, m.shaders):
-                t = D.corners(bytes(r.gfx[g.ib.data:g.ib.data + g.ib.count * g.ib.stride]))
+                t = D.corners(bytes(whole[g.ib.data:g.ib.data + g.ib.count * g.ib.stride]))
                 if len(t) < 2 or all(slot != 0 for slot, _, _, _ in g.slots):
                     continue
                 picture, old, area = next(parts)
@@ -98,11 +113,15 @@ def one(f):
                     done['left alone'] += 1
                     continue
                 rec = DW.texture_records(r, h)
-                if s not in changed:
+                now = ZDR.u64(r.sys, rec[DIFFUSE] + 8)
+                if AGAIN:
+                    if s in changed or now >> 52 == 0xFFF or not wrong(kind, now, ROCKS):
+                        continue
+                elif s not in changed:
                     assert ZDR.u64(r.sys, rec[DIFFUSE] + 8) == picture, f'{f}: the matches are older than the file'
                 n = D._vertices(g)
                 here = g.vb.data + slot[1]
-                uv = twice(np.frombuffer(r.gfx, '<i2', 2 * n, here).reshape(-1, 2) / 32767 * 4, t)
+                uv = None if AGAIN else twice(np.frombuffer(r.gfx, '<i2', 2 * n, here).reshape(-1, 2) / 32767 * 4, t)
                 if uv is not None:
                     gfx[here:here + 4 * n] = np.clip(np.rint(uv / 4 * 32767), -32767, 32767).astype('<i2').tobytes()
                 changed[s] = name
@@ -113,7 +132,7 @@ def one(f):
                     struct.pack_into('<I', r.sys, rec[k] - 8, new[w][1])
                 at = r.sp(h + 8) + 8
                 q = list(struct.unpack_from('<60f', r.sys, at))
-                q[3], q[44:48] = RELIEF, GRAINS
+                q[3], q[44:48] = (SOIL_RELIEF, SOIL_GRAINS) if kind == 'soil' else (RELIEF, GRAINS)
                 q[40:43] = tint(want, new['mean'])
                 struct.pack_into('<60f', r.sys, at, *q)
                 done[kind] += 1
@@ -130,10 +149,11 @@ def one(f):
 
 
 def main(folder, matches, rocks, vise, keep, *more):
-    only = tuple(m for m in more if m != 'write')
+    again = next((m[6:] for m in more if m.startswith('again=')), None)
+    only = tuple(m for m in more if m != 'write' and not m.startswith('again='))
     names = sorted(f for f in pickle.load(open(matches, 'rb'))['files'] if not only or f.startswith(only))
     total, files = collections.Counter(), 0
-    with ProcessPoolExecutor(6, initializer=start, initargs=(vise, folder, matches, rocks, keep, 'write' in more)) as ex:
+    with ProcessPoolExecutor(6, initializer=start, initargs=(vise, folder, matches, rocks, keep, 'write' in more, again)) as ex:
         for _, got in ex.map(one, names, chunksize=8):
             total.update(got)
             files += got['m2'] > 0
