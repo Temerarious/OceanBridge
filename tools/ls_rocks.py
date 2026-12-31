@@ -1,0 +1,144 @@
+"""Gives the cliffs and the loose stone of the finished map the game's own rock, in the colour that each had.
+
+The first conversion kept the old map's rock pictures, one stretched over seven metres and more. The rocks of the new game show one
+picture on about four metres, with relief and grain of their own. The picture is therefore repeated twice as often: twice exactly,
+so that it still runs on from one piece to the next.
+
+usage: ls_rocks.py <folder of pieces> <matches.pkl> <rocks.json> <VISE scripts> <keep the old files in> [write] [only names that start with this, ...]
+rocks.json: {"cliff": [...], "scree": [...]}, each {"dif", "spec", "bump", "detail": [name, number], "mean": [r, g, b]}"""
+import collections
+import json
+import os
+import pickle
+import re
+import shutil
+import struct
+import sys
+from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ls_wall_kinds import BUMP, DIFFUSE, GRAIN, SHADER, SHINE, linear, pieces  # noqa: E402
+
+STAYS = re.compile(r'grass|veg|mntridge001a|gav_rock0[234]|coastalrock|uwrock|breaker006|bridge|metal|road|track|wall|brick|roof|tile|floor|_a$')   # green, or no rock
+SCREE = re.compile(r'breaker|scree|mntridge|mntearthrock|soil|mudbank|erodedbank|shalerock|rubblerock|redearthstones|earthstone')
+ROCK = re.compile(r'rock|cliff|erod|strata')
+CLEAR = .6
+RELIEF, GRAINS = 1.0, (.65, .85, 10.0, 10.0)                  # how deep; grain: strength in shine and relief, times per picture
+
+
+def rock_kind(name):
+    """'cliff', 'scree' or None for the name of an old picture"""
+    if STAYS.search(name):
+        return None
+    return 'scree' if SCREE.search(name) else 'cliff' if ROCK.search(name) else None
+
+
+def twice(uv, tris):
+    """coordinates that repeat the picture twice as often, every connected piece moved by whole pictures into the format's range; None if one does not fit"""
+    of = pieces(tris, len(uv))
+    t = uv * 2.0
+    lo, hi = np.full(t.shape, np.inf), np.full(t.shape, -np.inf)
+    np.minimum.at(lo, of, t)
+    np.maximum.at(hi, of, t)
+    t -= np.rint((lo[of] + hi[of]) / 2)
+    return t if np.abs(t[np.unique(tris)]).max() <= 4 else None
+
+
+def pick(name, kind, want, rocks):
+    """the rock for this old picture: one that is light enough (a tint only darkens), always the same for the same name"""
+    these = rocks[kind]
+    light = [m for m in these if (linear(m['mean']) >= .9 * np.asarray(want)).all()] or [max(these, key=lambda m: sum(m['mean']))]
+    return light[sum(name.encode()) % len(light)]
+
+
+def tint(want, mean):
+    """what turns a picture with this mean colour into the wanted one; it cannot make it lighter, but keeps the hue"""
+    t = np.asarray(want) / np.maximum(linear(mean), .003)
+    return np.clip(t / max(t.max(), 1.0), .02, 1.0).tolist()
+
+
+def start(vise, folder, matches, rocks, keep, write):
+    global DW, ZDR, D, FOLDER, MATCH, ROCKS, KEEP, WRITE
+    import ls_drawn as D
+    import ls_rage9 as L
+    DW, ZDR = L.tools(vise)
+    FOLDER, KEEP, WRITE = folder, keep, write
+    MATCH, ROCKS = pickle.load(open(matches, 'rb')), json.load(open(rocks))
+
+
+def one(f):
+    done = collections.Counter()
+    if all(place is None for place, _ in MATCH['files'][f]):       # a file that the map does not use
+        return f, done
+    raw = open(f'{FOLDER}/{f}', 'rb').read()
+    r = ZDR.Resource(raw[16:], struct.unpack_from('<I', raw, 8)[0] & 0x7FFFFFF0)
+    gfx = bytearray(r.gfx)
+    ptr = [r.sp(r.sp(0x30) + 8 * i) for i in range(struct.unpack_from('<H', r.sys, 0x38)[0])] if f.endswith('.zdd') else [0]
+    assert len(ptr) == len(MATCH['files'][f]), f
+    for p, (place, parts) in zip(ptr, MATCH['files'][f]):
+        parts, d = iter(parts), ZDR.Drawable(r, p)
+        shaders, changed = r.sp(d.group + 16), {}
+        for m in next((x for x in d.lods if x), []):
+            for g, s in zip(m.geometries, m.shaders):
+                t = D.corners(bytes(r.gfx[g.ib.data:g.ib.data + g.ib.count * g.ib.stride]))
+                if len(t) < 2 or all(slot != 0 for slot, _, _, _ in g.slots):
+                    continue
+                picture, old, area = next(parts)
+                if place is None or not old or picture >> 52 != 0xFFF:
+                    continue
+                key, name = max(old, key=old.get)
+                kind, colour = rock_kind(name), MATCH['colours'].get(key)
+                h = r.sp(shaders + 8 * s)
+                if kind is None or colour is None or old[key, name] < CLEAR * sum(old.values()) or d.shader_names[s] != SHADER or r.sys[h + 0x39]:
+                    continue
+                slot = next((x for x in g.slots if x[0] == 28), None)
+                if not slot or slot[3] != 38 or slot[2] != 4 or changed.get(s, name) != name:
+                    done['left alone'] += 1
+                    continue
+                rec = DW.texture_records(r, h)
+                if s not in changed:
+                    assert ZDR.u64(r.sys, rec[DIFFUSE] + 8) == picture, f'{f}: the matches are older than the file'
+                n = D._vertices(g)
+                here = g.vb.data + slot[1]
+                uv = twice(np.frombuffer(r.gfx, '<i2', 2 * n, here).reshape(-1, 2) / 32767 * 4, t)
+                if uv is not None:
+                    gfx[here:here + 4 * n] = np.clip(np.rint(uv / 4 * 32767), -32767, 32767).astype('<i2').tobytes()
+                changed[s] = name
+                want = linear(colour)
+                new = pick(name, kind, want, ROCKS)
+                for k, w in ((DIFFUSE, 'dif'), (SHINE, 'spec'), (BUMP, 'bump'), (GRAIN, 'detail')):
+                    struct.pack_into('<Q', r.sys, rec[k] + 8, new[w][0])
+                    struct.pack_into('<I', r.sys, rec[k] - 8, new[w][1])
+                at = r.sp(h + 8) + 8
+                q = list(struct.unpack_from('<60f', r.sys, at))
+                q[3], q[44:48] = RELIEF, GRAINS
+                q[40:43] = tint(want, new['mean'])
+                struct.pack_into('<60f', r.sys, at, *q)
+                done[kind] += 1
+                done['m2'] += area
+                done['not repeated more often'] += uv is None
+    if done['m2'] and WRITE:
+        os.makedirs(KEEP, exist_ok=True)
+        if not os.path.exists(f'{KEEP}/{f}'):
+            shutil.copy2(f'{FOLDER}/{f}', f'{KEEP}/{f}')
+        with open(f'{FOLDER}/{f}.tmp', 'wb') as o:
+            o.write(raw[:16] + bytes(r.sys) + bytes(gfx))
+        os.replace(f'{FOLDER}/{f}.tmp', f'{FOLDER}/{f}')
+    return f, done
+
+
+def main(folder, matches, rocks, vise, keep, *more):
+    only = tuple(m for m in more if m != 'write')
+    names = sorted(f for f in pickle.load(open(matches, 'rb'))['files'] if not only or f.startswith(only))
+    total, files = collections.Counter(), 0
+    with ProcessPoolExecutor(6, initializer=start, initargs=(vise, folder, matches, rocks, keep, 'write' in more)) as ex:
+        for _, got in ex.map(one, names, chunksize=8):
+            total.update(got)
+            files += got['m2'] > 0
+    print(len(names), 'files looked at,', files, 'changed' if 'write' in more else 'would change (nothing written)', {k: round(v) for k, v in total.items()})
+
+
+if __name__ == '__main__':
+    main(*sys.argv[1:])
