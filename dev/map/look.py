@@ -177,6 +177,8 @@ def main(args):
     if what == "view":
         lines = Path(rest[1]).read_text("utf-8").splitlines() if rest[0] == "--file" else [" ".join(rest)]
         views = [parse_view(l.split()) for l in lines if l.strip() and not l.startswith("#")]
+        if views and not (Path(state["out"]) / "warm-up.png").exists():
+            look("warm-up", views[0][1], state)               # the first picture after a start shows another place: never use it
         return 0 if all([look(n, v, state) for n, v in views]) else 1
     if what == "free":
         x, y, z = map(float, rest)
