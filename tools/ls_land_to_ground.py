@@ -1,4 +1,7 @@
-"""Fits the land (what one stands on) to the ground that is seen: a hand's breadth under the blended ground of ls_soft_ground.py, wherever the two are near each other.
+"""Fits the land to the ground that is seen: it never sticks out of the blended ground of ls_soft_ground.py, and lies just under it where the two are near.
+
+In the hills one stands on the old solid ground, and the land lies metres lower on purpose. It stays there: it comes up only where it is
+less than a metre too low, and less and less from there to NEAR, so that no step stands where the one goes over into the other.
 
 usage: ls_land_to_ground.py <settings of ls_soft_ground.py> <land.npz> <out.npz>
 Afterwards ls_clear_ground.py keeps the result under roads and floors, and ls_rebuild_land.py makes the tiles."""
@@ -14,7 +17,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ls_clear_ground import STEP, drawn_land, reach  # noqa: E402
 
-UNDER, NEAR = .05, 3.0                          # metres: how far below the seen ground; further apart they have nothing to do with each other
+UNDER, FULL, NEAR = .05, 1.0, 3.0               # metres: how far below the seen ground; raised in full up to FULL; further apart than NEAR they have nothing to do with each other
 FADE = 6                                        # metres over which the change dies away beside the ground
 
 
@@ -52,6 +55,7 @@ def fit(z, seen):
     """the land `z` a little under `seen` (nan: nothing seen there). The land has a point every STEP metres, so between them it is lowered until it stays under"""
     has = np.isfinite(seen) & (np.abs(z - np.nan_to_num(seen)) < NEAR)
     change = np.where(has, np.nan_to_num(seen) - UNDER - z, 0).astype('f4')
+    change = np.where(change > FULL, np.maximum(FULL * (NEAR - UNDER - change) / (NEAR - UNDER - FULL), 0), change).astype('f4')
     near, known = change.copy(), has.copy()     # beside the ground the change dies away, so that no step stands there
     for i in range(1, FADE):
         n, v = beside(known.astype('f4')), beside(np.where(known, near, 0))

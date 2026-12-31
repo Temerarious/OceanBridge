@@ -35,6 +35,15 @@ class Fit(unittest.TestCase):
         self.assertAlmostEqual(float(got[5, 5]), .45, 3)
         self.assertLess(np.abs(np.diff(got[5])).max(), .2)       # it dies away, no step
 
+    def test_no_step_where_the_ground_leaves_the_land(self):
+        z = np.zeros((40, 80), 'f4')
+        seen = np.tile(np.arange(80) * .1, (40, 1)).astype('f4')
+        got = T.fit(z, seen)
+        self.assertLess(np.abs(np.diff(got, axis=1)).max(), .2)
+        self.assertLess((drawn_land(got) - seen)[4:-4, 4:-4].max(), .01)
+        self.assertAlmostEqual(float(got[20, 8]), .75, 2)
+        self.assertEqual(float(got[20, 60]), 0)
+
 
 if __name__ == '__main__':
     unittest.main()
