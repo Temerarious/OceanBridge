@@ -107,7 +107,7 @@ def one(name):
                 t = D.positions(bytes(r.gfx), g.vb.data, D._vertices(g), next(o for q, o, _, _ in g.slots if q == 0))[t].astype(float)
                 area = lambda t: float(np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1).sum() / 2)
                 f = C.level(t)
-                if not len(f) or not sunk and area(f) < .7 * area(t):
+                if not len(f) or not sunk and area(f) < .5 * area(t):
                     continue
                 q = C.points(f, 1.0)
                 c, w = np.rint(q[:, 0] + p['x'] + 14946).astype(int), np.rint(q[:, 1] + p['y'] - 4994).astype(int)

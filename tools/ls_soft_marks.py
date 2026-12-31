@@ -13,7 +13,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 SOFT = re.compile(r'roadmarkings05_a$|parking_splats|oilstain|waterstains|gndstains|road_stain|puddle', re.I)
-BLEND = (0xD41DDCC3, 0xE0B4C573, 0xEC8E6107, 0x5EE453CC)      # they take the same corners as the building shader
+BLEND = (0xE0B4C573,)                                         # takes the same corners as the building shader; its sister 0xD41DDCC3 cuts hard or shows nothing
 CUT, MIXED = 3, 2                                              # how a shader is drawn (its byte 0x39)
 
 
