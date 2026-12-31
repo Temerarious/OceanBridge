@@ -640,6 +640,71 @@ void native_set_entity_lod_dist(EntityHandle entity, int dist) {
     }
 }
 
+namespace {
+
+int32_t g_fixed_cam = 0;
+
+// The game's 32-bit name hash, for a name in lower case.
+constexpr uint32_t joaat_lower(const char* s) {
+    uint32_t h = 0;
+    for (; *s; ++s) { h += static_cast<uint8_t>(*s); h += h << 10; h ^= h >> 6; }
+    h += h << 3; h ^= h >> 11;
+    return h + (h << 15);
+}
+static_assert(joaat_lower("a") == 0xCA2E9442u);
+
+// Calls a native with ready made 8-byte cells, in either loader. Returns the first cell of the answer.
+uint64_t call_cells(uint64_t hash, std::initializer_list<uint64_t> cells) {
+    if (loader_kind() == LoaderKind::Vise && g_vise) {
+        vise::Host h(g_vise);
+        vise::NativeCall call;
+        for (const uint64_t c : cells) call.push_u64(c);
+        return h.invoke_native(hash, call) == VISE_OK ? call.ctx.returns[0] : 0;
+    }
+    if (loader_kind() == LoaderKind::ViceHook) {
+        g_vh.nativeInit(hash);
+        for (const uint64_t c : cells) g_vh.nativePush64(c);
+        const uint64_t* r = g_vh.nativeCall();
+        return r ? r[0] : 0;
+    }
+    return 0;
+}
+
+} // namespace
+
+bool native_fixed_camera(Vec3f pos, float yaw_deg, float pitch_deg, float fov_deg) {
+    constexpr uint64_t kCreateCameraWithParams = 0xD81D29F467466460ULL;
+    constexpr uint64_t kSetCamParams = 0x47C2B2F55B844000ULL;
+    constexpr uint64_t kRenderScriptCams = 0x1B6BD1B0CCD7EE98ULL;
+    constexpr uint32_t kDefaultScriptedCamera = joaat_lower("default_scripted_camera");
+    constexpr float kRad = 3.14159265f / 180.0f;
+    const uint64_t at0 = pack_f32_pair(pos.x, pos.y), at1 = pack_f32_pair(pos.z, 0.0f);
+    const uint64_t turn0 = pack_f32_pair(pitch_deg * kRad, 0.0f), turn1 = pack_f32_pair((yaw_deg - 90.0f) * kRad, 0.0f);
+    if (!g_fixed_cam) {
+        g_fixed_cam = static_cast<int32_t>(call_cells(kCreateCameraWithParams,
+            {kDefaultScriptedCamera, at0, at1, turn0, turn1, f32_cell(fov_deg), 1, 2}));
+        if (g_fixed_cam <= 0) { g_fixed_cam = 0; return false; }
+    }
+    call_cells(kSetCamParams, {static_cast<uint32_t>(g_fixed_cam), at0, at1, turn0, turn1, f32_cell(fov_deg), 0, 1, 1, 2, 1, 0});
+    call_cells(kRenderScriptCams, {1, 0, 0, 1, 0, 0});
+    return true;
+}
+
+void native_fixed_camera_off() {
+    constexpr uint64_t kDestroyCam = 0x2802AEBAB1981F49ULL;
+    constexpr uint64_t kRenderScriptCams = 0x1B6BD1B0CCD7EE98ULL;
+    call_cells(kRenderScriptCams, {0, 0, 0, 1, 0, 0});
+    if (g_fixed_cam) call_cells(kDestroyCam, {static_cast<uint32_t>(g_fixed_cam), 0});
+    g_fixed_cam = 0;
+}
+
+void native_set_clock(int hour, int minute) {
+    constexpr uint64_t kSetClockTime = 0x04D21127C5AD3A60ULL;
+    constexpr uint64_t kPauseClock = 0x6D40C881B2E5A6F3ULL;
+    call_cells(kSetClockTime, {static_cast<uint32_t>(hour), static_cast<uint32_t>(minute), 0, 1});
+    call_cells(kPauseClock, {1});
+}
+
 Vec3f native_get_gameplay_cam_coord() {
     if (loader_kind() == LoaderKind::Vise && g_vise) {
         vise::Host h(g_vise);

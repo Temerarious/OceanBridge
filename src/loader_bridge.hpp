@@ -68,6 +68,12 @@ bool native_get_ground_z(Vec3f query, float& out_z);
 Vec3f native_get_gameplay_cam_coord();
 Vec3f native_get_gameplay_cam_rot_deg();
 
+// A camera that stands still at one point, for checking the map. Angles in degrees: yaw 0 looks along
+// +x and grows to the left, pitch below 0 looks down. False when the game made no camera.
+bool native_fixed_camera(Vec3f pos, float yaw_deg, float pitch_deg, float fov_deg);
+void native_fixed_camera_off();
+void native_set_clock(int hour, int minute);  // and stops the clock there
+
 bool native_is_control_pressed(uint32_t action_hash);
 bool native_is_control_just_pressed(uint32_t action_hash);
 void native_disable_control_action(uint32_t action_hash);

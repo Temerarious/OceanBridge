@@ -108,6 +108,21 @@ def running():
     return "VIbe.exe" in out
 
 
+def put_back(kept, saves, aside):
+    """the saves are again exactly what was copied before the run; what the run saved itself goes to `aside`
+
+    The game keeps every save under a new version and starts with the newest, so one left behind would be loaded next time."""
+    for p in [p for p in saves.rglob("*") if p.is_file()]:
+        n = p.relative_to(saves)
+        if not (kept / n).exists():
+            (aside / n).parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(p, aside / n)
+    for d in sorted((d for d in saves.rglob("*") if d.is_dir()), key=lambda d: -len(d.parts)):
+        if not (kept / d.relative_to(saves)).exists() and not any(d.iterdir()):
+            d.rmdir()
+    shutil.copytree(kept, saves, dirs_exist_ok=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("route")
@@ -155,7 +170,7 @@ def main():
             game.terminate()
             game.wait(timeout=30)
         time.sleep(2)
-        shutil.copytree(kept, saves, dirs_exist_ok=True)
+        put_back(kept, saves, a.out / "saves-of-the-run")
 
     new = [p for p in RESULTS.iterdir() if p not in reports] if RESULTS.exists() else []
     report = next((p / "series_summary.json" for p in new if (p / "series_summary.json").is_file()), None)

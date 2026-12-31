@@ -644,6 +644,7 @@ void share_turns(std::vector<WantedPiece>& wanted, size_t turns) {
 void MapBuilder::update_streaming(const Vec3f& player_pos) {
     update_lazy_tiles(player_pos);
     take_arrivals();
+    watch_reloads();
 
     // Estimate smoothed forward velocity so non-plant roads/buildings/terrain pre-stream
     // 350 m ahead of travel direction and arrive with full-resolution textures before approach.
@@ -687,6 +688,7 @@ void MapBuilder::update_streaming(const Vec3f& player_pos) {
     std::vector<std::pair<double, PlacedProp*>> wanted;
     auto scan_list = [&](std::vector<PlacedProp>& list) {
         for (auto& p : list) {
+            if (!away_.empty() && std::any_of(away_.begin(), away_.end(), [&](const Away& a) { return a.model == p.visual_hash64; })) continue;
             const double reach = p.stream_radius > 0 ? p.stream_radius : stream_radius_;
             const double d = std::hypot(p.pos.x - player_pos.x, p.pos.y - player_pos.y);
             const double eff_d = counted_distance(p, d, std::hypot(p.pos.x - look_x, p.pos.y - look_y));
@@ -852,6 +854,41 @@ void MapBuilder::handle_input(BridgeSpec& io_bridge_spec, bool& out_bridge_dirty
         save_addon(addon_dir_ + L"\\ocean_bridge_addon.json", io_bridge_spec);
     }
     (void)out_bridge_dirty;
+}
+
+int MapBuilder::reload(const std::vector<std::string>& names, unsigned long long wait_ms) {
+    int stood = 0;
+    const unsigned long long now = GetTickCount64();
+    auto take = [&](std::vector<PlacedProp>& list) {
+        for (auto& p : list) {
+            if (std::find(names.begin(), names.end(), p.name) == names.end()) continue;
+            stood += p.spawned;
+            // one that is just being made would arrive after we looked: find it now
+            if (p.asked && !p.spawned) p.vis_handle = native_find_object(p.visual_hash64, p.pos, 400.0f);
+            p.asked = 0;
+            despawn_prop(p);
+            const bool known = std::any_of(away_.begin(), away_.end(), [&](const Away& a) { return a.model == p.visual_hash64; });
+            if (!known) away_.push_back({p.visual_hash64, p.name, now, now + wait_ms});
+        }
+    };
+    take(props_);
+    for (auto& t : tiles_) {
+        if (t.loaded) take(t.props);
+    }
+    if (log_) log_("map-builder: reload of %zu names, %d pieces stood", names.size(), stood);
+    return stood;
+}
+
+void MapBuilder::watch_reloads() {
+    const unsigned long long now = GetTickCount64();
+    for (size_t i = 0; i < away_.size();) {
+        const Away& a = away_[i];
+        const bool held = native_has_model_loaded(a.model);
+        if (now - a.since > 500 && (!held || now > a.until)) {
+            if (log_) log_("map-builder: '%s' %s after %llu ms", a.name.c_str(), held ? "NEVER left the game's memory" : "left the game's memory", now - a.since);
+            away_.erase(away_.begin() + static_cast<std::ptrdiff_t>(i));
+        } else ++i;
+    }
 }
 
 void MapBuilder::tick(const Vec3f& player_pos, BridgeSpec& io_bridge_spec, bool& out_bridge_dirty) {

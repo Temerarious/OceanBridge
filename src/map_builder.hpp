@@ -104,6 +104,11 @@ public:
 
     void tick(const Vec3f& player_pos, BridgeSpec& io_bridge_spec, bool& out_bridge_dirty);
 
+    // Takes every standing piece of these models away and keeps it away until the game has dropped the
+    // model from its memory (at most `wait_ms`), so that it is read from its file again. Returns how many stood.
+    int reload(const std::vector<std::string>& names, unsigned long long wait_ms);
+    size_t reloading() const { return away_.size(); }
+
     size_t prop_count() const { return props_.size(); }
     size_t lazy_tile_count() const { return tiles_.size(); }
     size_t loaded_tile_count() const;
@@ -125,6 +130,15 @@ private:
     void take_arrivals();
     void handle_input(BridgeSpec& io_bridge_spec, bool& out_bridge_dirty);
 
+    void watch_reloads();
+
+    struct Away {
+        uint64_t model = 0;
+        std::string name;
+        unsigned long long since = 0;
+        unsigned long long until = 0;
+    };
+    std::vector<Away> away_;
     LogFn log_ = nullptr;
     std::wstring addon_dir_;
     std::vector<PlacedProp> props_;

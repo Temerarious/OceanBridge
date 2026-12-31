@@ -107,6 +107,11 @@ Vec3f parse_vec(const std::string& s) {
     return v;
 }
 
+int g_view_number = 0;
+bool g_view_on = false;
+Vec3f g_view_at{};
+unsigned long long g_view_from = 0;   // when the last view or reload was asked for, 0: already reported
+
 void warp_to(const Vec3f& at) {   // the player hangs still until the ground below exists
     g_streamer.warp_player_to_xyz(at);
     const EntityHandle ped = native_player_ped_id();
@@ -213,6 +218,42 @@ void handle_command(const std::string& line) {
             }
             logf("bridge: grid of %d points, %d with ground", n, hits);
         }
+    } else if (cmd == "view") {   // look from one exact point: x y z yaw pitch fov [number written to view.txt once the map stands]
+        Vec3f at{};
+        float yaw = 0, pitch = 0, fov = 60;
+        if (is >> at.x >> at.y >> at.z >> yaw >> pitch >> fov) {
+            g_view_number = 0;
+            is >> g_view_number;
+            // The player is what the map is loaded around, so they come along, unseen and held still.
+            const EntityHandle ped = native_player_ped_id();
+            native_set_player_invincible(0, true);
+            native_freeze_entity_position(ped, true);
+            native_set_entity_collision(ped, false, false);
+            native_set_entity_visible(ped, false);
+            native_set_entity_coords(ped, at);
+            const bool made = native_fixed_camera(at, yaw, pitch, fov);
+            g_view_at = at;
+            g_view_from = GetTickCount64();
+            g_view_on = true;
+            logf("view: %d at (%.1f, %.1f, %.1f) yaw %.0f pitch %.0f: %s", g_view_number, at.x, at.y, at.z, yaw, pitch, made ? "camera set" : "NO camera");
+        }
+    } else if (cmd == "view_off") {
+        native_fixed_camera_off();
+        const EntityHandle ped = native_player_ped_id();
+        native_set_entity_visible(ped, true);
+        native_set_entity_collision(ped, true, true);
+        native_freeze_entity_position(ped, false);
+        native_set_player_invincible(0, false);
+        g_view_on = false;
+        g_view_from = 0;
+    } else if (cmd == "clock") {
+        int hour = 12, minute = 0;
+        if (is >> hour >> minute) native_set_clock(hour, minute);
+    } else if (cmd == "reload") {   // names of pieces whose files have changed
+        std::vector<std::string> names;
+        for (std::string n; is >> n;) names.push_back(n);
+        g_builder.reload(names, 20000);
+        if (g_view_on) g_view_from = GetTickCount64();
     } else if (cmd == "probeall") {
         g_builder.report_ground();
     } else if (cmd == "probe") {
@@ -419,6 +460,17 @@ void tick_mod() {
             ++h.calls;
             h.last = GetTickCount64();
             logf("bridge: hid 0x%016llX at (%.1f, %.1f, %.1f)", static_cast<unsigned long long>(h.model), h.pos.x, h.pos.y, h.pos.z);
+        }
+    }
+
+    // Tell the one who asked for a view that every piece round it stands (or that 40 s were not enough).
+    if (g_view_on && g_view_from && GetTickCount64() > g_view_from + 1500) {
+        const bool ready = !g_builder.reloading() && g_builder.ground_ready(g_view_at, 450.0);
+        if (ready || GetTickCount64() > g_view_from + 40000) {
+            std::ofstream(g_data_dir + L"\\view.txt") << g_view_number << (ready ? " ready" : " late") << '\n';
+            logf("view: %d %s after %llu ms, %zu pieces stand", g_view_number, ready ? "ready" : "LATE",
+                 static_cast<unsigned long long>(GetTickCount64() - g_view_from), g_builder.spawned_count());
+            g_view_from = 0;
         }
     }
 
