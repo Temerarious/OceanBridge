@@ -10,6 +10,7 @@ usage: ls_soft_ground.py <settings.json> <x0 y0 x1 y1 (map), more of them, or al
 settings: raw (original models), shaders, blocks (folder), masks (folder of old pictures), colours, matches, pieces (folder), keep_in, bounds (made at the first run), tmp (a folder of its own, emptied), land (.npy), land_at, moulds, atlas, vise, donor_typ, out (folder), list (the new pack's .json), pictures (the loader's list of pictures: made anew at the end, since the game shows black or white where it was not told of a picture)"""
 import collections
 import ctypes
+import functools
 import glob
 import itertools
 import json
@@ -38,6 +39,7 @@ OVERLAYS = {'0x1510ebe7', '0x2195ab', '0x6473cd91', '0x1c1c2570', '0xf08729d4'}
 LONG, FINE = 5.0, 1.8                           # metres: longest side of a triangle; near overlays
 MOST = 40000                                    # points of one piece
 BENT = 2.2                                      # metres by which an earlier step had moved some of the finished ground
+SEA, OVER = -2.0, .6                            # metres: no new ground deeper than this under water, nor where the land lies this much higher
 RIM = 3.0                                       # metres the new ground reaches past the old, where it runs down onto the land
 
 
@@ -272,7 +274,7 @@ def turn(p):
 
 
 def start(a, write):
-    global LAND, A, WRITE, SH, COL, MASK, FILES, ZDR, D, MK, CO, YDR, LIN
+    global LAND, A, WRITE, SH, COL, MASK, FILES, ZDR, D, MK, CO, YDR, LIN, DW, PLACED
     A, WRITE = a, write
     LAND = np.load(a['land'], mmap_mode='r'), *a['land_at']
     sys.path[:0] = [a['ydr'], a['atlas']]
@@ -280,10 +282,12 @@ def start(a, write):
     import ls_drawn as D
     import ls_rage9 as L
     import pieces
-    _, ZDR = L.tools(a['vise'])
+    DW, ZDR = L.tools(a['vise'])
     SH, COL, MASK = json.load(open(a['shaders'])), json.load(open(a['colours'])), {}
     FILES = pickle.load(open(a['matches'], 'rb'))['files']
     MK = {k: pieces.Maker(f'{a["moulds"]}/{k}', 0.0) for k in os.listdir(a['moulds'])}
+    sys.path[:0] = [a['vise'] + '/stream-prop']
+    PLACED = placed(a['lists'], a['pieces']) if a.get('lists') else []
 
 
 def lin(c):
@@ -550,15 +554,55 @@ def first(cell):
     return old
 
 
+def drawn_near(cell):
+    """what the finished pieces still show in and round a cell, city and bridge as well: corners in the map"""
+    x, y = ((v + .5) * CELL for v in cell['at'])
+    i, k = cell['at']
+    out = []
+    for name, folder, key_, at in PLACED:
+        if name.startswith('lse_'):
+            m = re.match(r'lse_(m?\d+)_(m?\d+)', name)
+            a, b = (int(v.replace('m', '-')) for v in m.groups())
+            if abs(a - i) > 1 or abs(-b - k) > 1:
+                continue
+        elif np.hypot(at[0] - x, at[1] - y) > 480:
+            continue
+        for t, _, _, solid in drawn_in(f'{folder}/{key_}').get(name, []):
+            t = t + at
+            c = t.mean(1)
+            out.append(t[(np.abs(c[:, 0] - x) < CELL / 2 + 25) & (np.abs(c[:, 1] - y) < CELL / 2 + 25)])
+    return np.concatenate(out) if out else np.zeros((0, 3, 3))
+
+
+@functools.lru_cache(60)
+def drawn_in(path):
+    import rhash
+    names = {rhash.joaat(n): n for n, *_ in PLACED}
+    return {names.get(k, k): v for k, v in D.models(path, DW, ZDR).items()}
+
+
+def placed(lists, pieces):
+    """[(name, folder, file, place)] of the near pieces in the countryside, the city and at the bridge"""
+    out, root = [], os.path.dirname(pieces)
+    for name, folder, kinds in (('11_ls_rest', 'lsrest', 'lse_'), ('10_ls_city', 'lscity', 'lsc_'), ('05_ls_bridge', 'lsbridge', 'lsb_')):
+        have = set(os.listdir(f'{root}/{folder}'))
+        with open(f'{lists}/{name}.json') as f:
+            for p in json.load(f)['props']:
+                f_ = next((p['name'] + e for e in ('.zdr', '.zdd') if p['name'] + e in have), None)
+                if p['name'].startswith(kinds) and f_:
+                    out.append((p['name'], f'{root}/{folder}', f_, np.array([p['x'], p['y'], p['z']])))
+    return out
+
+
 def one(cell):
     """round two: the new ground of a cell"""
     out = dict(cell=cell['name'], rows=[], made=0.0, tris=0)
     i, k = cell['at']
     was = [np.load(f) for a in (-1, 0, 1) for b in (-1, 0, 1) for f in glob.glob(f'{A["tmp"]}/{i + a}_{k + b}_*.npy')]
-    if not was:
-        return out
-    was = np.concatenate(was)
     x, y = (v * CELL for v in cell['at'])
+    if not was and (not PLACED or any(n.startswith('lsc_') and np.hypot(at[0] - x - CELL / 2, at[1] - y - CELL / 2) < 300 for n, _, _, at in PLACED)):
+        return out                                  # a place of the city, or nothing to do
+    was = np.concatenate(was) if was else np.zeros((0, 3))
     wide = x - 15, y - 15, x + CELL + 15, y + CELL + 15           # with a rim, so that neighbours come out alike at their border
     point, tris, over, _, _ = ground_of(reaching(cell['all'], wide), wide)
     if not len(tris):
@@ -574,8 +618,16 @@ def one(cell):
     n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
     back = (n * point[:, 3:6][tris].sum(1)).sum(1) < 0            # triangles turn the way their points do
     tris[back] = tris[back][:, [0, 2, 1]]
-    keep = within(t.mean(1), was, RIM / 2)
-    point, tris = rim(point, tris, keep, heights(point))
+    keep = within(t.mean(1), was, RIM / 2) if len(was) else np.zeros(len(tris), bool)
+    land = heights(point)
+    if PLACED:                                      # where the old ground was missing too: all the ground there is, unless something else is seen in its place
+        c, flat = t.mean(1), land[tris].mean(1)
+        free = np.flatnonzero(~keep & (c[:, 2] > SEA) & (flat - c[:, 2] < OVER))
+        if len(free):
+            keep[free] = Finder(drawn_near(cell)).on(c[free], .35)[0] < 0
+    if not keep.any():
+        return out
+    point, tris = rim(point, tris, keep, land)
     t = point[:, :3][tris]
     c, n = t.mean(1), np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
     mine = (c[:, 0] >= x) & (c[:, 0] < x + CELL) & (c[:, 1] >= y) & (c[:, 1] < y + CELL)
@@ -776,7 +828,7 @@ def register(a, rows, done):
     data = C.archetypes(map_types, open(a['donor_typ'], 'rb').read(), 'prop_am_camera_action_01a', [(p['name'], p['lo'], p['hi'], LL.TRY[0]) for p in props], 1200.0, dicts=where)
     os.makedirs(stream, exist_ok=True)
     for f in os.listdir(stream):                    # all of it was made here
-        if re.fullmatch(r'(lse_m?\d+_m?\d+_8\d\.zdr|lssoft_\d+\.zdd|ls_soft\.ztyp|boxes\.json)', f):
+        if re.fullmatch(r'(lse_m?\d+_m?\d+_(?:[89]\d|\d{3})\.zdr|lssoft_\d+\.zdd|ls_soft\.ztyp|boxes\.json)', f):
             os.remove(f'{stream}/{f}')
     for p in props:
         if p['name'] not in where:

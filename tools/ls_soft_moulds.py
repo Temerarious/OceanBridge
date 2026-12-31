@@ -10,7 +10,7 @@ import sys
 # pictures from the pools that every place of the map has at hand
 PICK = dict(tarmac='E05858967306C588', green='2677B523704E9EFA', dry='890EA6E19E03B29E', dirt='4DBD264EF25F1F6B', stone='B5EEC131EEC1AEA4', sand='E9F377641C7C368B', concrete='84FBBFDB75B9B3C7')
 PLACES = (14, 4, 15), (12, 0, 10), (9, 5, 11), (13, 1, 7)      # where the colour, height and facing of the four soils stand, in the order of a point's shares (seen in the game, 31 Dec)
-OWN_COLOUR = range(120, 124)
+OWN_COLOUR = *range(100, 104), *range(120, 124)               # 100 to 103: whether the points' colour counts, for each of the four soils (the game's usual: only the first and the last)
 
 
 def main(builder, source, sets, out, usual):
