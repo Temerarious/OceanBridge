@@ -47,14 +47,22 @@ class Soils(unittest.TestCase):
         t = np.stack([small, small + [0, 0, .04], small + [20, 0, 0], small + [5.4, 0, 0]])
         self.assertEqual(G.part_of(t, f, goes).tolist(), [True, False, False, False])
 
-    def test_paved_ground_gets_its_own_piece(self):
+    def test_no_piece_needs_more_than_four_kinds(self):
         p = np.zeros((9, 9 + G.K))
-        for i, soil in enumerate(('green', 'dry', 'dirt', 'stone', 'sand', 'sand', 'concrete', 'concrete', 'concrete')):
+        p[:, :2] = [[i % 3, i // 3] for i in range(9)]
+        for i, soil in enumerate(('green', 'dry', 'dirt', 'stone', 'sand', 'crag', 'concrete', 'tarmac', 'concrete')):
             p[i, 6 + G.SOILS.index(soil)] = 1
-        t = np.array([[0, 1, 2], [3, 4, 5], [5, 6, 7], [6, 7, 8]])
-        self.assertEqual([len(q) for q in G.by_kind(p, t)], [2, 2])
-        self.assertEqual([len(q) for q in G.by_kind(p, t[1:])], [3])
+        t = np.array([[0, 1, 3], [1, 4, 3], [1, 2, 4], [3, 4, 6], [4, 7, 6], [4, 5, 7], [5, 8, 7]])
+        got = G.by_kind(p, t)
+        self.assertEqual(sorted(map(tuple, np.concatenate(got).tolist())), sorted(map(tuple, t.tolist())))
+        for q in got:
+            self.assertLessEqual((p[:, 6:6 + G.K][q].sum((0, 1)) > 0).sum(), 4)
+        self.assertEqual(len(G.by_kind(p, t[:1])), 1)
         self.assertEqual(G.by_kind(p, t[:0]), [])
+
+    def test_rock_has_kinds_of_its_own(self):
+        self.assertEqual([G.layer_soil(n) for n in ('rsd_ah_cliffrock_002', 'cs_sl_rsn_canyon_rock_07', 'cs_rsl_aa_blastedrock_01', 'og_erodedrock02', 'cs_rsn_sl_earthbank_0002', 'im_grass13')],
+                         ['crag', 'strata', 'scree', 'crag', 'dirt', 'dry'])
 
     def test_tint(self):
         m = np.eye(4)[:, :3] * 0 + .3
@@ -94,12 +102,6 @@ class Shapes(unittest.TestCase):
         u, n = np.unique(e, axis=0, return_counts=True)
         rim = p[u[n == 1]]
         self.assertAlmostEqual(np.linalg.norm(rim[:, 0] - rim[:, 1], axis=1).sum(), 64)      # sides used once are the outline alone
-
-    def test_slope_is_even(self):
-        p, t = G.cut_long(self.P, self.T, np.full(4, 3.))
-        k = np.argmin(np.linalg.norm(p[:, :2] - [10, 6], axis=1))
-        p[k, 2] = 6                                                 # one spike in a flat place
-        self.assertGreater(G.slope(p, t).min(), G.CLIFF)
 
     def test_steep_ground_is_seen_from_its_side(self):
         p = np.array([[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0], [4, 0, 9], [4, 4, 9]], float)

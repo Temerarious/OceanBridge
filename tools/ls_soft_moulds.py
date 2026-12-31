@@ -1,6 +1,6 @@
-"""The moulds for ls_soft_ground.py: the game's ground material with every four of seven soils, and with the points' own colour switched on.
+"""The moulds for ls_soft_ground.py: the game's ground material with every four of its soils, and with the points' own colour switched on.
 
-usage: ls_soft_moulds.py <AtlasVI source/builder> <folder with the game files that moulds.py reads> <sets.json: ground pictures that belong together> <out folder> <ground-paint.json: the usual settings of the game's own ground, and its edge noise and mask>"""
+usage: ls_soft_moulds.py <AtlasVI source/builder> <folder with the game files that moulds.py reads> <sets.json: ground pictures that belong together> <out folder> <ground-paint.json: the usual settings of the game's own ground, its edge noise and mask, and the pictures of the rocks>"""
 import itertools
 import json
 import os
@@ -29,10 +29,11 @@ def main(builder, source, sets, out, usual):
         c[i] = 1.0
     p['settings'] = struct.pack('<184f', *c)
     raw = read(0, 0, M.SHELL[1])
-    for use in itertools.combinations(PICK, 4):
+    kinds = {k: known[v] for k, v in PICK.items()} | usual.get('soils', {})
+    for use in itertools.combinations(kinds, 4):
         places = dict(M.PLACES) | {int(k): tuple(v) for k, v in usual['places'].items()}
         for at, soil in zip(PLACES, use):
-            for k, picture in zip(at, known[PICK[soil]]):
+            for k, picture in zip(at, kinds[soil]):
                 places[k] = tuple(picture)
         M.keep(f'{out}/' + '-'.join(use), *M.piece(raw, p, places), p)
 

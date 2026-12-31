@@ -11,6 +11,7 @@ settings: raw (original models), shaders, blocks (folder), masks (folder of old 
 import collections
 import ctypes
 import glob
+import itertools
 import json
 import os
 import pickle
@@ -25,16 +26,15 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 CELL = 254
-SOILS = 'tarmac', 'green', 'dry', 'dirt', 'stone', 'sand', 'concrete'
+SOILS = 'tarmac', 'green', 'dry', 'dirt', 'stone', 'sand', 'concrete', 'crag', 'strata', 'scree'       # the last three: rough rock, rock in layers, broken rock
 K = len(SOILS)
-INSTEAD = dict(green=('dry', 'dirt'), dry=('green', 'dirt'), dirt=('stone', 'sand', 'dry'), stone=('dirt', 'tarmac', 'sand'), sand=('dirt', 'dry', 'stone'), tarmac=('stone', 'dirt', 'dry'), concrete=('tarmac', 'stone', 'sand'))     # nearest in kind; each list and its first's reach every four
+INSTEAD = dict(green=('dry', 'dirt'), dry=('green', 'dirt'), dirt=('stone', 'sand', 'dry'), stone=('dirt', 'tarmac', 'sand'), sand=('dirt', 'dry', 'stone'), tarmac=('stone', 'dirt', 'dry'), concrete=('tarmac', 'stone', 'sand'), crag=('strata', 'scree', 'stone'), strata=('crag', 'scree', 'stone'), scree=('crag', 'stone', 'dirt'))     # nearest in kind; each list and its first's reach every four
 NONE = re.compile(r'road(?!cut)|tarmac|asphalt|concrete|slab|pave|kerb|field|irrigation|harv|crop|plough|wall|floor|brick|tile|rail|freeway|marking|crack(?!ed)|metal|wood|court|pitch|golf|_lod$|slod|water|foam')
 WORDS = (('sand', r'sand(?!y)|shell|lakebed|beach|bch'), ('grass', r'grass|lush|scrub|bush|bsh|veg|moss|forest|weed|hills|lawn|green|grn'),
          ('stone', r'rock|scree|shale|stone|grav|grvl|rubble|quarry|peak|spine|boulder|cliff'), ('dirt', r'dirt|soil|mud|earth|ridge|ground|grnd|breaker|track|deshill|desert|canyon|erod|bank|clay|dust'))
 FARMED = re.compile(r'field|irrigation|harv|crop|plough')
-ROCK = re.compile(r'canyon_?rock|rockface|eroded_?rock|spinerock|mugurock|gav_rock|cliff|roadcut|strata|(^|_)rock_?\d')          # faces of real rock: where steep they stay rock
+ROCK = re.compile(r'canyon_?rock|rockface|eroded_?rock|spinerock|mugurock|gav_rock|cliff|roadcut|strata|(^|_)rock_?\d')          # faces of real rock
 OVERLAYS = {'0x1510ebe7', '0x2195ab', '0x6473cd91', '0x1c1c2570', '0xf08729d4'}
-CLIFF = .45                                     # upward part of the direction it faces; steeper stays rock
 LONG, FINE = 5.0, 1.8                           # metres: longest side of a triangle; near overlays
 MOST = 40000                                    # points of one piece
 BENT = 2.2                                      # metres by which an earlier step had moved some of the finished ground
@@ -58,20 +58,7 @@ def overlay_soil(name, colour=None):
     return soil_of(name, colour) or ('dirt' if name and FARMED.search(name) and not re.search(r'road|wall|pipe|metal', name) else None)
 
 
-def slope(xyz, ix):
-    """how far up each triangle faces, evened out with its neighbours, so that a cliff ends in a line and not in splinters"""
-    n = np.cross(xyz[ix[:, 1]] - xyz[ix[:, 0]], xyz[ix[:, 2]] - xyz[ix[:, 0]])
-    size = np.linalg.norm(n, axis=1)
-    up = np.abs(n[:, 2]) / np.maximum(size, 1e-9)
-    _, inv = np.unique(np.rint(xyz / .02).astype(np.int64), axis=0, return_inverse=True)
-    c = inv.reshape(-1)[ix]
-    for _ in range(3):
-        w = np.bincount(c.ravel(), np.repeat(size, 3))
-        up = (np.bincount(c.ravel(), np.repeat(size * up, 3)) / np.maximum(w, 1e-9))[c].mean(1)
-    return up
-
-
-LAYERS = (('stone', r'gravel_?road|river_(rck|lite)|roadcut|flatrck|coastalrock|corel'), ('dirt', r'dirt_?road|_farm_?(\d|drk)|roots|mud_?crack|wash_|ditch(bnk|wash)|foot_?path|mntorng|debris|chips'), ('dry', r'forest_?floor|leaf|scrabl_gras|reeds'), ('sand', r'_uwg_|_pk_port'),
+LAYERS = (('scree', r'blasted_?rock|rubble_?rock|shale_?rock'), ('strata', r'canyon_?rock|roadcut|strata'), ('crag', ROCK), ('stone', r'gravel_?road|river_(rck|lite)|flatrck|coastalrock|corel'), ('dirt', r'dirt_?road|_farm_?(\d|drk)|roots|mud_?crack|wash_|ditch(bnk|wash)|foot_?path|mntorng|debris|chips'), ('dry', r'forest_?floor|leaf|scrabl_gras|reeds'), ('sand', r'_uwg_|_pk_port'),
           ('concrete', r'concrete|_conc_|bhcon|alleycrack'), ('tarmac', r'(?<!rail)road|tarmac|asphalt'))
 
 
@@ -332,10 +319,9 @@ def ground_of(models, box):
                     continue
                 xyz = V[0][:, :3].astype(float) * ([place[7], place[7], place[8]] if len(place) > 8 else 1) @ R.T + at
                 nrm = (V[3][:, :3].astype(float) if 3 in V else np.tile([0, 0, 1.], (len(xyz), 1))) @ R.T
-                even = slope(xyz, ix)
                 mid = xyz[ix].mean(1)
                 here = ((mid[:, 0] > box[0]) & (mid[:, 1] > box[1]) & (mid[:, 0] < box[2]) & (mid[:, 1] < box[3]))
-                ix, even = ix[here], even[here]
+                ix = ix[here]
                 if not len(ix):
                     continue
                 t = xyz[ix]
@@ -352,7 +338,6 @@ def ground_of(models, box):
                     w = shares(V[5], V.get(4), m)
                     first = next(x for x in layers if x)
                     kinds = [layer_soil(x or first, COL.get(x or first)) for x in layers]
-                    rock = sum(w[:, i] for i, x in enumerate(layers) if ROCK.search(x or first)) + np.zeros(len(xyz))
                     five, colour, other = np.zeros((len(xyz), K)), np.zeros((len(xyz), 3)), np.zeros(len(xyz))
                     for i, kind in enumerate(kinds):
                         if kind is None:
@@ -363,7 +348,7 @@ def ground_of(models, box):
                     left = np.maximum(1 - other, 1e-6)[:, None]
                     none = other > .97
                     five, colour = five / left, colour / left
-                    good = (other[ix].mean(1) < .5) & ((even > CLIFF) | (rock[ix].mean(1) < .5)) & ~none[ix].all(1)
+                    good = (other[ix].mean(1) < .5) & ~none[ix].all(1)
                     if none.any() and good.any():       # points of pure road beside soil: worn dirt
                         five[none], colour[none] = np.eye(K)[SOILS.index('dirt')], lin((150, 135, 110))
                     stay.append(t[~good])
@@ -690,16 +675,31 @@ def main(settings, *more):
         register(a, rows, {j['name'] for j in jobs})
 
 
-def by_kind(point, tris):
-    """the triangles in one list, or in two where paved ground lies among several soils: a piece has only four kinds, and the small yard would lose its own to the fields around it"""
+def by_kind(point, tris, most=6, least=.004):
+    """the triangles in lists that need no more than four kinds each, as a piece has no more: always the four that serve most of what is left. What needs rare mixtures goes where it loses least"""
     if not len(tris):
         return []
     share = point[:, 6:6 + K]
-    hard = [SOILS.index(s) for s in ('tarmac', 'concrete')]
-    on = (share[:, hard].sum(1) > .02)[tris].any(1)
-    if not on.any() or on.all() or (share[tris].sum((0, 1)) > 0).sum() <= 4:
-        return [tris]
-    return [tris[~on], tris[on]]
+    need = ((share > .02)[tris].any(1) << np.arange(K)).sum(1)
+    size = np.linalg.norm(np.cross(point[tris[:, 1], :3] - point[tris[:, 0], :3], point[tris[:, 2], :3] - point[tris[:, 0], :3]), axis=1) + 1e-9
+    sets, which = np.unique(need, return_inverse=True)
+    area = np.bincount(which.reshape(-1), size)
+    fours = np.array([sum(1 << k for k in c) for c in itertools.combinations(range(K), 4)])
+    serves = (sets[None] & ~fours[:, None]) == 0
+    left, chosen, of = area.copy(), [], np.full(len(sets), -1)
+    while len(chosen) < most and left.sum() > 0:
+        gain = serves @ left
+        if not gain.max() > 0 or chosen and gain.max() < least * area.sum():
+            break
+        chosen.append(int(gain.argmax()))
+        now = serves[chosen[-1]] & (of < 0)
+        of[now], left[now] = len(chosen) - 1, 0
+    chosen = chosen or [0]
+    has = np.array([[fours[c] >> k & 1 for k in range(K)] for c in chosen])
+    for i in np.flatnonzero(of < 0):
+        of[i] = (share[tris[which.reshape(-1) == i]].sum((0, 1)) @ has.T).argmax()
+    of = of[which.reshape(-1)]
+    return [tris[of == i] for i in range(len(chosen)) if (of == i).any()]
 
 
 def shared(pieces, alone, most=16):
