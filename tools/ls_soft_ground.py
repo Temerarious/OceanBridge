@@ -38,6 +38,7 @@ ROCK = re.compile(r'canyon_?rock|rockface|eroded_?rock|spinerock|mugurock|gav_ro
 OVERLAYS = {'0x1510ebe7', '0x2195ab', '0x6473cd91', '0x1c1c2570', '0xf08729d4'}
 LONG, FINE = 5.0, 1.8                           # metres: longest side of a triangle; near overlays
 RARE = 30                                       # triangles at a cell's edge for whose soils a piece of its own is worth it: fewer give way
+COST = .005                                     # share of a cell's ground that may change so that its edge goes with the neighbour's
 MOST = 40000                                    # points of one piece
 BENT = 2.2                                      # metres by which an earlier step had moved some of the finished ground
 SEA, OVER = -2.0, .6                            # metres: no new ground deeper than this under water, nor where the land lies this much higher
@@ -661,7 +662,7 @@ def one(cell):
     edge &= inner
     tris = tris[mine]
     out['made'], out['tris'] = float(np.linalg.norm(n[mine], axis=1).sum() / 2), len(tris)
-    point, todo = by_kind(point, tris, edge)
+    point, todo = with_edge(point, tris, edge)
     k = 0
     while todo:
         q = todo.pop()
@@ -768,7 +769,7 @@ def two_kinds(share):
     return out / np.maximum(out.sum(1, keepdims=True), 1e-9)
 
 
-def by_kind(point, tris, edge=None, most=6, least=.01, rounds=8):
+def by_kind(point, tris, edge=None, most=6, least=.01, rounds=8, rare=RARE):
     """(points, triangles in lists that need no more than four kinds each, as a piece has no more): always the four that serve most of what is left.
 
     Rare mixtures give up a kind for one like it. That happens at the points, before anything is parted: so the pieces show the same where they meet.
@@ -807,7 +808,7 @@ def by_kind(point, tris, edge=None, most=6, least=.01, rounds=8):
         need, n = np.unique((at << np.arange(K)).sum(1), return_counts=True)
         fits = (need[None] & ~fours[:, None]) == 0
         n = n * fits.any(0) * ~fits[chosen].any(0)
-        while (fits @ n).max() >= RARE:
+        while (fits @ n).max() >= rare:
             chosen.append(int((fits @ n * 1e6 + has @ share[tris].sum((0, 1)) / len(tris)).argmax()))
             n = n * ~fits[chosen[-1]]
     like = [palette({s: 1.0 for s, on in zip(SOILS, has[c]) if on}) for c in chosen]
@@ -837,6 +838,20 @@ def by_kind(point, tris, edge=None, most=6, least=.01, rounds=8):
         sets, which, serves = needs()
     of = serves[chosen].argmax(0)[which]
     return point, [tris[of == i] for i in range(len(chosen)) if (of == i).any()]
+
+
+def with_edge(point, tris, edge):
+    """by_kind with the edge kept like the neighbour's, unless that costs the cell its own ground: then with more pieces, or else without"""
+    size = np.linalg.norm(np.cross(point[tris[:, 1], :3] - point[tris[:, 0], :3], point[tris[:, 2], :3] - point[tris[:, 0], :3]), axis=1)
+    lost = lambda q: float((np.abs(q[:, 6:6 + K] - point[:, 6:6 + K]).sum(1)[tris].mean(1) * size).sum() / 2 / max(size.sum(), 1e-9))
+    plain = by_kind(point, tris)
+    if not edge.any():
+        return plain
+    for rare in (RARE, 1):
+        out = by_kind(point, tris, edge, rare=rare)
+        if lost(out[0]) <= lost(plain[0]) + COST:
+            return out
+    return plain
 
 
 def shared(pieces, alone, most=16):

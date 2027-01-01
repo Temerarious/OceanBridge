@@ -82,6 +82,17 @@ class Soils(unittest.TestCase):
         off = np.abs(a[0][edge, 6:6 + G.K] - b[0][edge, 6:6 + G.K]).sum(1)
         self.assertLess((off > 1e-9).mean(), .2, 'random soils everywhere, far worse than any place of the map')
 
+    def test_an_edge_does_not_cost_a_cell_its_own_ground(self):
+        rng = np.random.default_rng(8)
+        p = np.zeros((900, 9 + G.K))
+        x, y = np.meshgrid(np.arange(30), np.arange(30))
+        p[:, 0], p[:, 1], p[:, 5] = x.ravel(), y.ravel(), 1
+        p[:, 6:6 + G.K] = rng.dirichlet(np.full(G.K, .15), 900)
+        q = (np.arange(29)[:, None] * 30 + np.arange(29)).ravel()
+        t = np.concatenate([np.c_[q, q + 1, q + 30], np.c_[q + 1, q + 31, q + 30]])
+        off = lambda a: np.abs(a[0][:, 6:6 + G.K] - p[:, 6:6 + G.K]).sum(1)[t].mean() / 2
+        self.assertLessEqual(off(G.with_edge(p, t, p[:, 0] == 0)), off(G.by_kind(p, t)) + G.COST + 1e-9)
+
     def test_only_what_can_lie_at_a_place(self):
         rng = np.random.default_rng(3)
         t = rng.random((3000, 1, 3)) * [90, 90, 6] + rng.random((3000, 3, 3)) * 7
