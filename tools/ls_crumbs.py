@@ -50,6 +50,7 @@ def start(settings, first, keep, write):
     global FIRST, KEEP
     G.start(json.load(open(settings)), write)
     FIRST, KEEP = first, keep
+    G.A['keep_in'] = G.A['pieces']             # work on the files as they are now
 
 
 def one(files):
@@ -64,8 +65,11 @@ def one(files):
     for f in files:
         if not os.path.exists(f'{FIRST}/{f}'):
             continue
-        L.FIRST = FIRST
-        names = {s.start: w for w, s, _ in L.parts_now(f)[2]}
+        here, G.A['keep_in'] = G.A['pieces'], FIRST                      # the names belong to the file as it was
+        try:
+            names = {s.start: w for w, s, _ in G.corners_of(f)[2]}
+        finally:
+            G.A['keep_in'] = here
         old = open(f'{FIRST}/{f}', 'rb').read()
         o = G.ZDR.Resource(old[16:], struct.unpack_from('<I', old, 8)[0] & 0x7FFFFFF0)
         raw, r, parts = loaded[f]
