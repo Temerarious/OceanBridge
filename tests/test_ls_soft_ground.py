@@ -125,7 +125,7 @@ class Soils(unittest.TestCase):
         same, dark, bright = G.tint(np.array([[.3, .3, .3], [.03, .03, .03], [.9, .9, .9]]), np.tile([1., 0, 0, 0], (3, 1)), m)
         self.assertEqual(same.tolist(), [255] * 3)
         self.assertEqual(bright.tolist(), [255] * 3)
-        self.assertTrue((dark < 90).all() and (dark > 70).all())
+        self.assertTrue((dark < 196).all() and (dark > 185).all())      # darker, but near the far ground, which has no such colours
 
     def test_layers(self):
         self.assertEqual([G.layer_soil(n) for n in ('dc_gravel_road02', 'x_agrtarmactrack3', 'x_road_0004', 'x_mntridge006', 'im_concrete25_dark', 'im_forestfloor_03ag', 'cs_cm_river_rck_dark02', 'x_railroad_01', 'im_wall_concrete32')],

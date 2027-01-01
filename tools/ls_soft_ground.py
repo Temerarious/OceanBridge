@@ -424,12 +424,20 @@ def by_bytes(share):
     return f.astype(np.uint8)
 
 
+LIGHT = .25                             # how much of that stays: the far ground has none of it, and a hill must not change its brightness on the way there
+
+
+def lighter(t):
+    """colours of points from 0 to 1, nearer to 1"""
+    return np.asarray(t, float) ** LIGHT
+
+
 def tint(colour, share, means):
     """what brings the native soils nearer to the old colour there: half of its light and dark, a quarter of its hue; never brighter than the picture"""
     t = np.maximum(colour, .01) / np.maximum(share @ means, .01)
     light = t @ [.21, .72, .07]
     t = light[:, None] ** .5 * (t / light[:, None]) ** .25
-    t = np.clip(t / np.maximum(t.max(1, keepdims=True), 1.0), .3, 1)
+    t = lighter(np.clip(t / np.maximum(t.max(1, keepdims=True), 1.0), .3, 1))
     return np.rint(t * 255).astype(np.uint32)
 
 
