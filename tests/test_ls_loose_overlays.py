@@ -40,6 +40,16 @@ class LooseOverlays(unittest.TestCase):
         self.assertEqual(L.hardly(a, there, {('h', 'cs_rsn_sl_roadb_0001'): 1.0}).tolist(), [True, True])
         self.assertEqual(L.hardly(a, there, {('h', 'cs_rsn_sl_roadb_0005'): 1.0}).tolist(), [False, True])
 
+    def test_tiles_of_the_city(self):
+        files = {'lsc_10_20_00.zdr': [((0., 0., 5.), [])], 'obg_lsc_10_20_420_0.zdd': [((40., 10., 5.), []), (None, [])],
+                 'lsc_11_20_00.zdr': [((900., 0., 5.), [])], 'lsd_10_20_00.zdr': [((0., 0., 5.), [])], 'lsc_12_20_00.zdr': [(None, [])]}
+        near, far = ('a', (), (10, 10, 30, 30)), ('b', (), (5000, 0, 5100, 90))
+        got = {c['name']: c for c in L.tiles([near, far], files)}
+        self.assertEqual(sorted(got), ['lsc_10_20', 'lsc_11_20'])
+        self.assertEqual(got['lsc_10_20']['files'], ['lsc_10_20_00.zdr', 'obg_lsc_10_20_420_0.zdd'])
+        self.assertEqual((got['lsc_10_20']['all'], got['lsc_11_20']['all']), ([near], []))
+        self.assertEqual([c['name'] for c in L.tiles([], files, (800, -10, 1000, 10))], ['lsc_11_20'])
+
     def test_kinds(self):
         c = {'stain': 'soft', 'wear': 'track', 'line': 'lift'}
         self.assertEqual(L.class_of({('h', 'stain'): 5.0}, c), 'soft')
