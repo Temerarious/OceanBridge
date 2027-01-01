@@ -49,7 +49,7 @@ OTHER = (('door|interior|drip|stain|curtain|sign', None), ('win(?!g)|solar', 'gl
          ('nonslip|pipe|refinery|satellite|aircon|irrigation|_trans_|sub_frame|gangwalk|beam|scafco|underroof|rust|conveyor', 'metal'),
          ('roof|patch|pav|court|steps|ledge|drain|_con_', 'concrete'))
 LEFT = (('conblock|carpark|dockedge|ceiling|lichen|gr(?:ou)?nd', 'concrete'), ('canop|ramp|hangerdoor|rail', 'metal'))
-BEHIND = re.compile('interior|door(?!_?frame)|curtain')        # glass, or something seen through it
+BEHIND = re.compile('interior|door(?!_?frame)|curtain|_wet')   # glass, something seen through it, or standing water
 CLEAR = .85                                                   # a part counts as matched when one old picture holds this much of it
 SEEN = json.load(open(HERE + '/ls_wall_kinds.json')) if os.path.exists(HERE + '/ls_wall_kinds.json') else {}
 

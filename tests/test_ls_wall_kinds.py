@@ -22,7 +22,7 @@ class Kinds(unittest.TestCase):
 
     def test_only_windows_stay_glass(self):
         seen = {"a_windows_9": "blocks"}
-        for name, colour, kind in (("x_stormdrain_wet01", [169, 146, 113], "concrete"), ("x_corr_0002", [116, 122, 124], "ribbed"), ("b_window_02", [180, 180, 180], None),
+        for name, colour, kind in (("x_stormdrain_wet01", [169, 146, 113], None), ("x_stormdrain_base02", [170, 155, 132], "concrete"), ("x_corr_0002", [116, 122, 124], "ribbed"), ("b_window_02", [180, 180, 180], None),
                                    ("a_windows_9", [186, 181, 176], "blocks"), ("a_windows_9", [60, 60, 60], None), ("im_interiorfake_wall", [60, 50, 40], None),
                                    ("x_tpage_0001", [120, 120, 120], None), ("x_wall_overlay", None, None), ("y_carpark_01", [165, 86, 85], "concrete")):
             self.assertEqual(W.no_window(name, colour, seen), kind, name)
