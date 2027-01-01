@@ -1,13 +1,15 @@
 """Takes models out of the finished pieces that were only ever meant for reflections and shadows, and lie over the real thing.
 
-usage: ls_no_standins.py <settings.json of ls_soft_ground.py> <folder for the files as they were> <model> [more models] [write]
+usage: ls_no_standins.py <settings.json of ls_soft_ground.py> <folder for the files as they were> <model> [more models] [write] [near=<metres>] [ground=<list of the blended ground>,<its folder>[;<list of the land>,<its folder>]]
 
-A surface goes only where another one lies close by, so no hole can open. Run it after ls_soft_ground.py, which starts from the kept files again."""
+A surface goes only where another one lies close by, so no hole can open. Run it after ls_soft_ground.py, which starts from the kept files again.
+The blended ground lies in files of its own: with ground= it counts as a surface too. A rough shell stands further off the real thing: near= says how far."""
 import glob
 import json
 import os
 import pickle
 import shutil
+import struct
 import sys
 
 import numpy as np
@@ -57,10 +59,33 @@ def covered(t, others, near=NEAR):
     return out
 
 
+def blended(ground, lo, hi):
+    """the triangles of the blended ground within a box"""
+    import ls_drawn as D
+    import ls_soft_ground as G
+    listing, folder = ground.split(',')
+    out = [np.zeros((0, 3, 3))]
+    for q in json.load(open(listing))['props']:
+        path, at = f'{folder}/{q["name"]}.zdr', np.array([q['x'], q['y'], q['z']], float)
+        if not ((at[:2] > lo[:2] - 400) & (at[:2] < hi[:2] + 400)).all() or not os.path.exists(path):
+            continue
+        raw = open(path, 'rb').read()
+        r = G.ZDR.Resource(raw[16:], struct.unpack_from('<I', raw, 8)[0] & 0x7FFFFFF0)
+        for m in next((x for x in G.ZDR.Drawable(r, 0).lods if x), []):
+            for g in m.geometries:
+                place = next((x[1] for x in g.slots if x[0] == 0), None)
+                t = D.corners(bytes(r.gfx[g.ib.data:g.ib.data + g.ib.count * g.ib.stride]))
+                if place is not None and len(t):
+                    t = (D.positions(r.gfx, g.vb.data, D._vertices(g), place) + at)[t]
+                    out.append(t[((t.max(1) > lo) & (t.min(1) < hi)).all(1)])
+    return np.concatenate(out)
+
+
 def main(settings, keep, *more):
     import ls_soft_ground as G
     from ls_one_ground import without
-    write, names = 'write' in more, [m for m in more if m != 'write']
+    write, said, names = 'write' in more, dict(m.split('=', 1) for m in more if '=' in m), [m for m in more if m != 'write' and '=' not in m]
+    near_by = float(said.get('near', NEAR))
     a = json.load(open(settings))
     a['keep_in'] = a['pieces']                      # the pieces as they are now, not as they were before the soft ground
     G.start(a, write)
@@ -70,7 +95,7 @@ def main(settings, keep, *more):
     for name in names:
         for _, p, _ in G.bound((name, placed[name])):
             own = np.concatenate([(v[0][:, :3].astype(float) @ G.turn(p).T + np.array(p[:3]) + np.array(SHIFT))[ix] for _, v, ix in G.YDR.load(f'{a["raw"]}/{name}.ydr')])
-            lo, hi = own.reshape(-1, 3).min(0) - 2, own.reshape(-1, 3).max(0) + 2
+            lo, hi = own.reshape(-1, 3).min(0) - 2 - near_by, own.reshape(-1, 3).max(0) + 2 + near_by
             near = {f for i in range(int(lo[0] // G.CELL) - 1, int(hi[0] // G.CELL) + 2) for k in range(int(lo[1] // G.CELL) - 1, int(hi[1] // G.CELL) + 2) for f in at.get((i, k), [])}
             got, rest = [], []
             for f in sorted(near):
@@ -81,11 +106,13 @@ def main(settings, keep, *more):
                     rest.append(t[box & ~q])
                     if q.any():
                         got.append((f, raw, r, span, t, q))
+            if 'ground' in said:
+                rest += [blended(x, lo, hi) for x in said['ground'].split(';')]
             rest, there, gone = np.concatenate(rest), 0.0, 0.0
             files = {}
             for f, raw, r, span, t, q in got:
                 go = np.zeros(len(t), bool)
-                go[q] = covered(t[q], rest)
+                go[q] = covered(t[q], rest, near_by)
                 size = middles(t)[1]
                 there, gone = there + size[q].sum(), gone + size[go].sum()
                 gfx = files.setdefault(f, (raw, r, bytearray(r.gfx)))[2]
