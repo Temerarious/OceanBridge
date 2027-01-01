@@ -6,7 +6,9 @@ comes from ls_wall_kinds.json (looked at by eye) or from its name, and the mater
 picture: the same wall looks the same everywhere, and different walls beside each other differ.
 The new picture is laid out by metres on every flat wall; curved parts keep the layout they had.
 
-usage: ls_wall_kinds.py <folder of pieces> <matches.pkl> <leonida materials.json> <VISE scripts> <keep the old files in> [write] [only names that start with this, ...]"""
+usage: ls_wall_kinds.py <folder of pieces> <matches.pkl> <leonida materials.json> <VISE scripts> <keep the old files in> [write] [glass] [first=<folder>] [only names that start with this, ...]
+glass: only parts that show window glass now
+first: the files as they were when the matches were made, where parts were emptied since"""
 import collections
 import hashlib
 import json
@@ -46,6 +48,8 @@ OTHER = (('door|interior|drip|stain|curtain|sign', None), ('win(?!g)|solar', 'gl
          ('metroof|metalroof|lumberr|corig|portacabin', 'ribbed'),
          ('nonslip|pipe|refinery|satellite|aircon|irrigation|_trans_|sub_frame|gangwalk|beam|scafco|underroof|rust|conveyor', 'metal'),
          ('roof|patch|pav|court|steps|ledge|drain|_con_', 'concrete'))
+LEFT = (('conblock|carpark|dockedge|ceiling|lichen|gr(?:ou)?nd', 'concrete'), ('canop|ramp|hangerdoor|rail', 'metal'))
+BEHIND = re.compile('interior|door(?!_?frame)|curtain')        # glass, or something seen through it
 CLEAR = .85                                                   # a part counts as matched when one old picture holds this much of it
 SEEN = json.load(open(HERE + '/ls_wall_kinds.json')) if os.path.exists(HERE + '/ls_wall_kinds.json') else {}
 
@@ -67,6 +71,15 @@ def other_kind(name):
 def linear(c):
     c = np.asarray(c, float) / 255
     return np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
+
+
+def no_window(name, colour, seen=SEEN):
+    """what a part shown as window glass really was, when its old picture is a sheet; None: a window, a mix of wall and windows, or not known"""
+    if colour is None or BEHIND.search(name):
+        return None
+    if re.search('win(?!g)|glass|glaz', name) and not (name in seen and linear(colour) @ [.21, .72, .07] > .25):
+        return None
+    return kind_of(name, seen) or other_kind(name) or next((k for w, k in LEFT if re.search(w, name)), None)
 
 
 def choose(name, kind, want, mats):
@@ -125,8 +138,9 @@ def laid_out(p, tris, uv, metres):
     return out, float(a[~left].sum() / 2), float(a[left].sum() / 2)
 
 
-def start(vise, folder, matches, mats, keep, write):
-    global DW, ZDR, D, FOLDER, MATCH, MATS, KEEP, WRITE, BY
+def start(vise, folder, matches, mats, keep, write, first=None, panes=False):
+    global DW, ZDR, D, FOLDER, MATCH, MATS, KEEP, WRITE, BY, FIRST, PANES
+    FIRST, PANES = first, panes
     import ls_drawn as D
     import ls_rage9 as L
     DW, ZDR = L.tools(vise)
@@ -140,7 +154,11 @@ def one(f):
     done, stiff, painted = collections.Counter(), 0.0, 0.0
     raw = open(f'{FOLDER}/{f}', 'rb').read()
     r = ZDR.Resource(raw[16:], struct.unpack_from('<I', raw, 8)[0] & 0x7FFFFFF0)
-    gfx = bytearray(r.gfx)
+    gfx, was = bytearray(r.gfx), r.gfx
+    if FIRST and os.path.exists(f'{FIRST}/{f}'):
+        old = open(f'{FIRST}/{f}', 'rb').read()
+        assert len(old) == len(raw), f
+        was = ZDR.Resource(old[16:], struct.unpack_from('<I', old, 8)[0] & 0x7FFFFFF0).gfx
     at_all = [r.sp(r.sp(0x30) + 8 * i) for i in range(struct.unpack_from('<H', r.sys, 0x38)[0])] if f.endswith('.zdd') else [0]
     assert len(at_all) == len(MATCH['files'][f]), f
     for p, (place, parts) in zip(at_all, MATCH['files'][f]):
@@ -152,9 +170,11 @@ def one(f):
             for g, s in zip(m.geometries, m.shaders):
                 t = D.corners(bytes(r.gfx[g.ib.data:g.ib.data + g.ib.count * g.ib.stride]))
                 pos = next((o for slot, o, _, _ in g.slots if slot == 0), None)
-                if len(t) < 2 or pos is None:
+                if pos is None or len(t) < 2 and len(D.corners(bytes(was[g.ib.data:g.ib.data + g.ib.count * g.ib.stride]))) < 2:
                     continue
                 picture, old, area = next(parts)
+                if len(t) < 2:
+                    continue
                 n = D._vertices(g)
                 v = D.positions(r.gfx, g.vb.data, n, pos)
                 h = r.sp(shaders + 8 * s)
@@ -162,6 +182,8 @@ def one(f):
                 if d.shader_names[s] != SHADER or r.sys[h + 0x39] or any(rec.get(k) is None for k in (DIFFUSE, SHINE, BUMP, GRAIN)):
                     continue
                 assert ZDR.u64(r.sys, rec[DIFFUSE] + 8) == picture, f'{f}: the matches are older than the file'
+                if PANES and BY.get(picture) != GLASS:
+                    continue
                 key, name = max(old, key=old.get) if old else (f, f)     # cut triangles have no match
                 if old and old[key, name] < CLEAR * sum(old.values()):
                     continue
@@ -169,7 +191,9 @@ def one(f):
                 rescued = kind is None and old and now in WRONG | {GLASS} and other_kind(name)
                 if rescued == 'glass' and now == GLASS:
                     continue
-                kind = kind or rescued or None
+                pane = no_window(name, MATCH['colours'].get(key)) if old and now == GLASS and key in MATCH['sheets'] else None
+                rescued = pane or rescued
+                kind = pane or kind or rescued or None
                 if now is None:                                      # a picture of the old map: only plain walls, the rest shows windows, signs, paint
                     tri = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
                     size = np.linalg.norm(tri, axis=1)
@@ -213,10 +237,11 @@ def one(f):
 
 
 def main(folder, matches, mats, vise, keep, *more):
-    only = tuple(m for m in more if m != 'write')
+    only = tuple(m for m in more if m not in ('write', 'glass') and not m.startswith('first='))
+    first = next((m[6:] for m in more if m.startswith('first=')), None)
     names = sorted(f for f in pickle.load(open(matches, 'rb'))['files'] if not only or f.startswith(only))
     total, files, stiff, painted = collections.Counter(), 0, 0.0, 0.0
-    with ProcessPoolExecutor(8, initializer=start, initargs=(vise, folder, matches, mats, keep, 'write' in more)) as ex:
+    with ProcessPoolExecutor(8, initializer=start, initargs=(vise, folder, matches, mats, keep, 'write' in more, first, 'glass' in more)) as ex:
         for got, a, b in ex.map(one, names, chunksize=4):
             total.update(got)
             files, stiff, painted = files + bool(got), stiff + a, painted + b

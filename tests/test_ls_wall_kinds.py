@@ -20,6 +20,13 @@ class Kinds(unittest.TestCase):
                            ("im_doors06", None), ("x_drips_0002", None)):
             self.assertEqual(W.other_kind(name), kind, name)
 
+    def test_only_windows_stay_glass(self):
+        seen = {"a_windows_9": "blocks"}
+        for name, colour, kind in (("x_stormdrain_wet01", [169, 146, 113], "concrete"), ("x_corr_0002", [116, 122, 124], "ribbed"), ("b_window_02", [180, 180, 180], None),
+                                   ("a_windows_9", [186, 181, 176], "blocks"), ("a_windows_9", [60, 60, 60], None), ("im_interiorfake_wall", [60, 50, 40], None),
+                                   ("x_tpage_0001", [120, 120, 120], None), ("x_wall_overlay", None, None), ("y_carpark_01", [165, 86, 85], "concrete")):
+            self.assertEqual(W.no_window(name, colour, seen), kind, name)
+
     def test_walls_beside_each_other_differ_and_one_wall_stays_the_same(self):
         mats = [dict(mean=[230, 230, 230])] * 209
         got = {n: W.choose(n, "stucco", W.linear([150, 140, 120]), mats)[1] for n in (f"wall_{i}" for i in range(40))}
