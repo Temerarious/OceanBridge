@@ -100,6 +100,10 @@ class Soils(unittest.TestCase):
         self.assertEqual([G.layer_soil(n) for n in ('dc_gravel_road02', 'x_agrtarmactrack3', 'x_road_0004', 'x_mntridge006', 'im_concrete25_dark', 'im_forestfloor_03ag', 'cs_cm_river_rck_dark02', 'x_railroad_01', 'im_wall_concrete32')],
                          ['stone', 'tarmac', 'tarmac', 'dirt', 'concrete', 'dry', 'stone', None, None])
 
+    def test_drains_creeks_and_concrete_roads_blend(self):
+        self.assertEqual([G.layer_soil(n) for n in ('mh_stormdrainbase03', 'cs_rsn_sl_freeway1_0006b', 'cs_rsn_sl_descreak_0001', 'cs_rsn_sl_drtrak_drk', 'dh_ch02_hedge01', 'rsl_vc_wall_plaster03')],
+                         ['concrete', 'concrete', 'dry', 'dirt', None, None])
+
     def test_worked_earth_only_as_overlay(self):
         self.assertIsNone(G.soil_of('farm_irrigation_01'))
         self.assertEqual([G.overlay_soil(n) for n in ('farm_irrigation_01', 'a_road_0004', 'x_dirttrack1')], ['dirt', None, 'dirt'])

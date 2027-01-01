@@ -66,7 +66,8 @@ def overlay_soil(name, colour=None):
 
 
 LAYERS = (('scree', r'blasted_?rock|rubble_?rock|shale_?rock'), ('strata', r'canyon_?rock|roadcut|strata'), ('crag', ROCK), ('stone', r'gravel_?road|river_(rck|lite)|flatrck|coastalrock|corel'), ('dirt', r'dirt_?road|_farm_?(\d|drk)|roots|mud_?crack|wash_|ditch(bnk|wash)|foot_?path|mntorng|debris|chips'), ('dry', r'forest_?floor|leaf|scrabl_gras|reeds'), ('sand', r'_uwg_|_pk_port'),
-          ('concrete', r'concrete|_conc_|bhcon|alleycrack'), ('tarmac', r'(?<!rail)road|tarmac|asphalt'))
+          ('concrete', r'concrete|_conc_|bhcon|alleycrack|storm_?drain|storm_dirty|ditchfloor|_drain_|chan_base|sl_freeway1_000[16]b?$'), ('tarmac', r'(?<!rail)road|tarmac|asphalt'),
+          ('dirt', r'litter|drtrak|undertree'), ('dry', r'descreak|crack_gnd'), ('green', r'mountainbrush'), ('sand', r'ap_salt'))
 
 
 def paved(name):
