@@ -10,7 +10,7 @@ Where two taken surfaces lie closer than a hand, the lower one goes: far away th
 
 usage: ls_far_roads.py <settings.json> <types.ztyp> <out folder> [write] [cells like m32_m54, ...]
 settings: pieces, keep_in (the near pieces as the record knows them), matches (that record), list (the loader's list with both), heights (.npz: z, x0, y0),
-vise, jobs. The finished pieces are only read. The out folder gets stream/ (changed far pieces, and the types), the list and the record.
+vise, jobs, and if wanted far_from (a folder with the far pieces as they were before; else they come from pieces). The finished pieces are only read. The out folder gets stream/ (changed far pieces, and the types), the list and the record.
 Starts from far pieces without roads: run again on its own result it finds the roads there and adds nothing."""
 import collections
 import itertools
@@ -180,6 +180,20 @@ def look(r, d, m, i):
     return bytes(r.sys[c:c + L.CONST_LEN]), tuple((k, None if rec.get(k) is None else (struct.unpack_from('<Q', r.sys, rec[k] + 8)[0], J.u32(r.sys, rec[k] - 8))) for k in SLOTS)
 
 
+def tint(r, h):
+    """the places in the picture list of the material at h that hold a table of tints"""
+    info, table = r.sp(h + 32), r.sp(h + 16)
+    words = (struct.unpack_from('<2I', r.sys, info + 8 + 8 * k) for k in range(r.sys[info + 4]))
+    return [at for at in (table + 8 * (w >> 2 & 255) for name, w in words if name == L.TINT and w & 3 == 0) if r.sp(at) is not None]
+
+
+def untinted(r, h):
+    """takes the table of tints from a material. A corner's colour picks a row of it, and the colour here is the empty slot's old one:
+    in some slots that row is all but black. Without a table, as in most materials, the picture shows as it is."""
+    for at in tint(r, h):
+        struct.pack_into('<Q', r.sys, at, 0)
+
+
 def solid(r, d, m, i):
     """a wall material without holes, in a part with the usual layout"""
     s = m.shaders[i]
@@ -234,11 +248,16 @@ def near_surfaces(cell):
     return out, odd
 
 
+def far_path(name):
+    at = f'{A["far_from"]}/{name}.zdd' if A.get('far_from') else ''
+    return at if at and os.path.exists(at) else f'{A["pieces"]}/{name}.zdd'
+
+
 def far_tris(cells):
     out = [np.zeros((0, 3, 3))]
     for cell in cells:
         for p in CELLS['far'].get(cell, ()):
-            r, d, m = only_model(read(f'{A["pieces"]}/{p["name"]}.zdd'), '.zdd')
+            r, d, m = only_model(read(far_path(p['name'])), '.zdd')
             for g in m.geometries:
                 if count(r, g) > 1:
                     t = D.corners(bytes(r.gfx[g.ib.data:g.ib.data + g.ib.count * g.ib.stride]))
@@ -412,6 +431,7 @@ def with_parts(raw, place, sets):
                 raise ValueError('no empty slot left')
             i = empty.pop(0)
             h = F.wear(r, shaders, m.shaders[i], dict(shown))
+            untinted(r, h)
             c = r.sp(h + 8) + L.CONST_AT
             r.sys[c:c + L.CONST_LEN] = consts
             new[m.geometries[i].at] = m, i, x
@@ -453,6 +473,8 @@ def read_back(raw, new, place, sets):
             if same(a, g) != same(b, h) or look(a, da, ma, i) != look(b, db, mb, i):
                 raise ValueError('an old part is not what it was')
         elif len(t) > 1:
+            if tint(b, b.sp(b.sp(db.group + 16) + 8 * mb.shaders[i])):
+                raise ValueError('a new part takes its colour from a table of tints')
             rest[look(b, db, mb, i)].append(p[t] + place)
     want = collections.defaultdict(list)
     for s in sets:
@@ -525,7 +547,7 @@ def one(job):
     if not far:
         res['homeless'] = tally['road taken'], tally['paved taken']
         return res
-    raws = {p['name']: read(f'{A["pieces"]}/{p["name"]}.zdd') for p in far}
+    raws = {p['name']: read(far_path(p['name'])) for p in far}
     wide = dict(raws)
     lack = sum(need(x) for x in sets) - sum(len(empty_slots(b)) for b in raws.values())
     for n, raw in sorted(raws.items(), key=lambda x: len(x[1])):    # as many new slots as are missing, in the smallest file first

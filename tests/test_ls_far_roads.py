@@ -1,5 +1,7 @@
 import collections
+import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -69,6 +71,36 @@ class FarRoads(unittest.TestCase):
         self.assertEqual(len(set(R.around("m32_m54"))), 9)
         c = R.cells_of([dict(name=n) for n in ("lse_m32_m54_00", "lse_m32_m54_01", "lsh_m32_m54_0", "lsc_1_2_00")])
         self.assertEqual((len(c["near"]["m32_m54"]), len(c["far"]["m32_m54"]), len(c["near"])), (2, 1, 1))
+
+    def test_a_filled_slot_loses_its_table_of_tints_only(self):
+        class File:
+            sys = bytearray(0x200)
+
+            def sp(self, at):
+                v = struct.unpack_from("<Q", self.sys, at)[0]
+                return v - 0x50000000 if v else None
+        r = File()
+        for at, v in ((16, 0x80), (32, 0xC0), (0x80, 0x140), (0x88, 0x160), (0x90, 0x180)):    # a material at 0: its picture list and what the list means
+            struct.pack_into("<Q", r.sys, at, 0x50000000 + v)
+        r.sys[0xC4] = 4
+        for k, (name, w) in enumerate(((R.L.DIFFUSE, 0), (R.L.TINT, 1 << 2), (R.L.BUMP, 2 << 2), (R.L.TINT, 2 << 2 | 1))):      # the last is no picture
+            struct.pack_into("<2I", r.sys, 0xC8 + 8 * k, name, w)
+        self.assertEqual(R.tint(r, 0), [0x88])
+        R.untinted(r, 0)
+        self.assertEqual([r.sp(0x80 + 8 * k) for k in range(3)], [0x140, None, 0x180])
+        self.assertEqual(R.tint(r, 0), [])
+        R.untinted(r, 0)                                        # once more changes nothing
+        self.assertEqual(r.sp(0x80), 0x140)
+
+    def test_far_pieces_may_come_from_elsewhere(self):
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "lsh_1_1_0.zdd").write_bytes(b"x")
+            R.A = dict(pieces="now", far_from=t)
+            self.addCleanup(lambda: setattr(R, "A", None))
+            self.assertEqual(R.far_path("lsh_1_1_0"), f"{t}/lsh_1_1_0.zdd")
+            self.assertEqual(R.far_path("lsh_1_1_1"), "now/lsh_1_1_1.zdd")
+            R.A = dict(pieces="now")
+            self.assertEqual(R.far_path("lsh_1_1_0"), "now/lsh_1_1_0.zdd")
 
     def test_far_corners_stay_in_their_clusters(self):
         class Plain:                                            # the usual writer: counts to 128 m only
