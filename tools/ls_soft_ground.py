@@ -37,6 +37,7 @@ FARMED = re.compile(r'field|irrigation|harv|crop|plough')
 ROCK = re.compile(r'canyon_?rock|rockface|eroded_?rock|spinerock|mugurock|gav_rock|cliff|roadcut|strata|(^|_)rock_?\d')          # faces of real rock
 OVERLAYS = {'0x1510ebe7', '0x2195ab', '0x6473cd91', '0x1c1c2570', '0xf08729d4'}
 LONG, FINE = 5.0, 1.8                           # metres: longest side of a triangle; near overlays
+RARE = 30                                       # triangles at a cell's edge for whose soils a piece of its own is worth it: fewer give way
 MOST = 40000                                    # points of one piece
 BENT = 2.2                                      # metres by which an earlier step had moved some of the finished ground
 SEA, OVER = -2.0, .6                            # metres: no new ground deeper than this under water, nor where the land lies this much higher
@@ -653,9 +654,14 @@ def one(cell):
     t = point[:, :3][tris]
     c, n = t.mean(1), np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
     mine = (c[:, 0] >= x) & (c[:, 0] < x + CELL) & (c[:, 1] >= y) & (c[:, 1] < y + CELL)
+    edge = np.zeros(len(point), bool)               # points that a neighbour has as well
+    edge[tris[~mine]] = True
+    inner = np.zeros(len(point), bool)
+    inner[tris[mine]] = True
+    edge &= inner
     tris = tris[mine]
     out['made'], out['tris'] = float(np.linalg.norm(n[mine], axis=1).sum() / 2), len(tris)
-    point, todo = by_kind(point, tris)
+    point, todo = by_kind(point, tris, edge)
     k = 0
     while todo:
         q = todo.pop()
@@ -754,16 +760,27 @@ HARD = [SOILS.index(s) for s in ('tarmac', 'concrete')]
 PAVED = 15.0                                    # so many times a paved place counts when kinds are chosen: a yard must not turn to earth because hills lie round it
 
 
-def by_kind(point, tris, most=6, least=.01, rounds=8):
+def two_kinds(share):
+    """the two kinds there is most of, with their shares; of two alike the first: whoever works it out gets the same"""
+    q = np.rint(share * 200) * K - np.arange(K)
+    rank = np.argsort(np.argsort(-q, 1, kind='stable'), 1, kind='stable')
+    out = np.where(rank < 2, share, 0)
+    return out / np.maximum(out.sum(1, keepdims=True), 1e-9)
+
+
+def by_kind(point, tris, edge=None, most=6, least=.01, rounds=8):
     """(points, triangles in lists that need no more than four kinds each, as a piece has no more): always the four that serve most of what is left.
 
-    Rare mixtures give up a kind for one like it. That happens at the points, before anything is parted: so the pieces show the same where they meet"""
+    Rare mixtures give up a kind for one like it. That happens at the points, before anything is parted: so the pieces show the same where they meet.
+    edge: points that the neighbouring cell has too. It chooses other fours, so they get at most two kinds and keep them; what lies further in adapts"""
     if not len(tris):
         return point, []
     point = point.copy()
     share = point[:, 6:6 + K]                       # a view: what changes here changes the points
     share[share <= .02] = 0                         # a trace of everything would take the place of what really lies there
     share /= np.maximum(share.sum(1, keepdims=True), 1e-9)
+    fixed = np.zeros(len(point), bool) if edge is None else edge
+    share[fixed] = two_kinds(share[fixed])
     size = np.linalg.norm(np.cross(point[tris[:, 1], :3] - point[tris[:, 0], :3], point[tris[:, 2], :3] - point[tris[:, 0], :3]), axis=1) + 1e-9
     size *= 1 + (PAVED - 1) * (share[tris].mean(1)[:, HARD].sum(1) > .4)
     worth = np.ones(K)
@@ -785,6 +802,14 @@ def by_kind(point, tris, most=6, least=.01, rounds=8):
         chosen.append(int(gain.argmax()))
         left[serves[chosen[-1]]] = 0
     chosen = chosen or [int((has @ share[tris].sum((0, 1))).argmax())]
+    if fixed.any():                                 # the edge needs a four of its own where none of these has its kinds
+        at = ((share > 0) & fixed[:, None])[tris].any(1)
+        need, n = np.unique((at << np.arange(K)).sum(1), return_counts=True)
+        fits = (need[None] & ~fours[:, None]) == 0
+        n = n * fits.any(0) * ~fits[chosen].any(0)
+        while (fits @ n).max() >= RARE:
+            chosen.append(int((fits @ n * 1e6 + has @ share[tris].sum((0, 1)) / len(tris)).argmax()))
+            n = n * ~fits[chosen[-1]]
     like = [palette({s: 1.0 for s, on in zip(SOILS, has[c]) if on}) for c in chosen]
     turns = np.zeros((len(chosen), K, K))           # what each kind becomes in each of the chosen fours
     for n, (use, to) in enumerate(like):
@@ -795,12 +820,19 @@ def by_kind(point, tris, most=6, least=.01, rounds=8):
         lost = np.flatnonzero(~serves[chosen].any(0)[which])
         if not len(lost):
             break
-        best = (share[tris[lost]].sum(1) * worth @ has[chosen].T).argmax(1)
+        held = (share[tris[lost]] * fixed[tris[lost]][:, :, None]).sum(1)
+        bits = ((held > 0) << np.arange(K)).sum(1)
+        fits = (bits[:, None] & ~fours[chosen][None]) == 0                  # fours that leave the edge as it is, if there is one
+        best = (share[tris[lost]].sum(1) * worth @ has[chosen].T + 1e3 * fits).argmax(1)
         at, first = np.unique(tris[lost].reshape(-1), return_index=True)
+        stays = fixed[at] & (turn_ < 5 * rounds)          # where two edges pull at one point, one gives way in the end
+        if not stays.all():
+            at, first = at[~stays], first[~stays]
         if turn_ < rounds:
             share[at] = np.einsum('ij,ijk->ik', share[at], turns[np.repeat(best, 3)[first]])
         else:                                       # neighbours that keep undoing each other's choice: one kind there, the one that goes with most
             total = share[tris[lost]].sum(1) * worth if turn_ < 5 * rounds else np.ones((len(lost), K))        # at last the same one everywhere: that comes to an end
+            total = np.where((held > 0).any(1, keepdims=True) & (turn_ < 5 * rounds), held, total)                                     # beside an edge: what the edge shows
             share[at] = np.eye(K)[((often + .5 * total) * (total > 0)).argmax(1)][np.repeat(np.arange(len(lost)), 3)[first]]
         sets, which, serves = needs()
     of = serves[chosen].argmax(0)[which]

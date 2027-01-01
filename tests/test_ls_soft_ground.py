@@ -54,13 +54,33 @@ class Soils(unittest.TestCase):
             p[i, 6 + G.SOILS.index(soil)] = 1
         t = np.array([[0, 1, 3], [1, 4, 3], [1, 2, 4], [3, 4, 6], [4, 7, 6], [4, 5, 7], [5, 8, 7]])
         for most in (6, 1):
-            q, got = G.by_kind(p, t, most)
+            q, got = G.by_kind(p, t, None, most)
             self.assertEqual(sorted(map(tuple, np.concatenate(got).tolist())), sorted(map(tuple, t.tolist())))
             for part in got:
                 self.assertLessEqual((q[:, 6:6 + G.K][part].sum((0, 1)) > 0).sum(), 4)
             self.assertTrue(np.allclose(q[:, 6:6 + G.K].sum(1), 1))
         self.assertEqual(len(G.by_kind(p, t[:1])[1]), 1)
         self.assertEqual(G.by_kind(p, t[:0])[1], [])
+
+    def test_both_sides_of_an_edge_show_the_same(self):
+        rng = np.random.default_rng(8)
+        n = 40
+        x, y = np.meshgrid(np.arange(n), np.arange(n))
+        p = np.zeros((n * n, 9 + G.K))
+        p[:, 0], p[:, 1], p[:, 5] = x.ravel(), y.ravel(), 1
+        p[:, 6:6 + G.K] = rng.dirichlet(np.full(G.K, .15), n * n)
+        q = (np.arange(n - 1)[:, None] * n + np.arange(n - 1)).ravel()
+        t = np.concatenate([np.c_[q, q + 1, q + n], np.c_[q + 1, q + n + 1, q + n]])
+        left = p[t][:, :, 0].mean(1) < 20
+        edge = np.isin(np.arange(n * n), t[left]) & np.isin(np.arange(n * n), t[~left])
+        self.assertGreater(edge.sum(), 30)
+        a, b = (G.by_kind(p, t[s], edge) for s in (left, ~left))
+        for w, got in (a, b):
+            for part in got:
+                self.assertLessEqual((w[:, 6:6 + G.K][part].sum((0, 1)) > 0).sum(), 4)
+        self.assertEqual(sum(len(v) for _, g in (a, b) for v in g), len(t))
+        off = np.abs(a[0][edge, 6:6 + G.K] - b[0][edge, 6:6 + G.K]).sum(1)
+        self.assertLess((off > 1e-9).mean(), .2, 'random soils everywhere, far worse than any place of the map')
 
     def test_only_what_can_lie_at_a_place(self):
         rng = np.random.default_rng(3)
