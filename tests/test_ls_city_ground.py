@@ -12,10 +12,14 @@ class CityGround(unittest.TestCase):
                      ('rsn_tf_metalawning', None), ('rsnos_astroturftile_001', None), ('os_ml_ssroof_2', None), ('rsn_am_greenscreen1', None)):
             self.assertEqual(G.ground_kind(n), k, n)
 
-    def test_tint_only_darkens(self):
-        self.assertEqual(G.tint((255, 255, 255), (128, 116, 65)).tolist(), [1, 1, 1])
-        t = G.tint((64, 116, 32), (128, 116, 65))
-        self.assertTrue(t[0] < .3 and abs(t[1] - 1) < 1e-6 and t[2] < .3)
+    def test_earth_and_fairways(self):
+        for n, k in (('cs_rsn_sl_canyongrassdirt_01', 'scrub'), ('cs_rsn_sl_lushgrassrock2', 'scrub'), ('im_grass11', None), ('im_grass11_lod', None), ('im_grass11b', 'grass')):
+            self.assertEqual(G.ground_kind(n), k, n)
+
+    def test_lawns_are_neither_black_nor_white(self):
+        light = [G.tint(c, 'grass') * G.W.linear(G.NATIVE['grass'][1]) @ [.21, .72, .07] for c in ((22, 33, 20), (70, 100, 50), (160, 190, 155))]
+        self.assertTrue(.02 < light[0] < light[1] <= light[2] + .01 and max(light) < .131, light)
+        self.assertLessEqual(G.tint((255, 255, 255), 'grass').max(), 1)
 
 
 if __name__ == '__main__':

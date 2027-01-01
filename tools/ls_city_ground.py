@@ -3,7 +3,8 @@
 The first conversion had no kind for them, so golf courses and the wet beach became cream plaster and many lawns brown soil.
 The parts keep their shape and their layout where it bends; flat parts are laid out by metres like the walls (ls_wall_kinds.py).
 
-usage: ls_city_ground.py <folder of pieces> <matches.pkl> <leonida materials.json> <VISE scripts> <folder with the old pictures> <keep the old files in> [write] [before=<folder>,<folder>]
+usage: ls_city_ground.py <folder of pieces> <matches.pkl> <leonida materials.json> <VISE scripts> <folder with the old pictures> <keep the old files in> [write] [old] [before=<folder>,<folder>]
+old: also parts that still show a picture of the old map, or that this tool painted before
 before: the files as they were when the matches were made, where parts were emptied since; the first folder that has a file counts"""
 import collections
 import glob
@@ -21,33 +22,46 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ls_wall_kinds as W  # noqa: E402
 
-FROM = 153, 42                                  # the plaster and the soil
+FROM = 153, 42                                  # the plaster and the soil; with "old" also pictures of the old map, and what this tool painted before
 COMMON = {W.GRAIN: (0x59932052CC65CBEE, 0xB2307B84)}
 NATIVE = {'grass': ({W.DIFFUSE: (0x5F4F90797712B5D3, 0x2E216FF3), W.SHINE: (0x3E0C09BC3C53E997, 0x66044D9A), W.BUMP: (0x8789371C91F6BDE8, 0x184FB0DE), **COMMON}, (128, 116, 65)),
+          'scrub': ({W.DIFFUSE: (0x2677B523704E9EFA, 0x7F95A5BF), W.SHINE: (0xD68238F72B4F4AEF, 0xCF0D2115), W.BUMP: (0x0A5F23FF9E3D67E9, 0x981D0BAB), **COMMON}, (171, 158, 125)),
           'sand': ({W.DIFFUSE: (0x1DE9B2B6FDED084B, 0x9E4B4976), W.SHINE: (0xD68238F72B4F4AEF, 0xCF0D2115), W.BUMP: (0x859FD77D81EC1D56, 0x3450E71F), **COMMON}, (190, 162, 131))}
 METRES = 4.0
 GRASS = re.compile(r'hffur|grass(?!shale)|lawn(?!ing)|turf(?!tile)')
 SAND = re.compile(r'beachhard|bchsand|im_ground_sand|sandmoss')
+SCRUB = re.compile(r'grass_?dirt|grassrock|grassarea|dirtgrass|bushgrass|wetlandsgrass')      # more earth than lawn
+STRIPED = re.compile(r'im_grass11(_lod)?$')     # mown fairways
+LIGHT = {'grass': (.030, .13), 'scrub': (.045, .16), 'sand': (.16, .55)}      # how bright such ground is by day (linear): the old lawns were nearly black or nearly white
 CLEAR = .6                                      # a part counts when its old pictures of one kind hold this much of it
 
 
 def ground_kind(name):
-    return 'grass' if GRASS.search(name) else 'sand' if SAND.search(name) else None
+    if STRIPED.search(name):
+        return None
+    return 'scrub' if SCRUB.search(name) else 'grass' if GRASS.search(name) else 'sand' if SAND.search(name) else None
 
 
-def tint(old, native):
-    """what the native picture is multiplied with to get the old colour; it only darkens"""
-    return np.clip(W.linear(old) / np.maximum(W.linear(native), .003), .02, 1.0)
+def tint(old, kind):
+    """what the native picture is multiplied with to get the old colour at a brightness such ground has; it only darkens"""
+    c, (low, high) = W.linear(old), LIGHT[kind]
+    c = c * np.clip(c @ [.21, .72, .07], low, high) / max(c @ [.21, .72, .07], 1e-4)
+    return np.clip(c / np.maximum(W.linear(NATIVE[kind][1]), .003), .02, 1.0)
 
 
-def start(folder, matches, mats, vise, pictures, before=''):
-    global BEFORE, FOLDER, FILES, BY, PICTURES, COLOURS, ZDR, DW, D
+def start(folder, matches, mats, vise, pictures, before='', old=False):
+    global OLD, OURS, BEFORE, FOLDER, FILES, BY, PICTURES, COLOURS, ZDR, DW, D
     import ls_drawn as D
     import ls_rage9 as L
     DW, ZDR = L.tools(vise)
     FOLDER, FILES = folder, pickle.load(open(matches, 'rb'))['files']
     BY = {m['dif'][0]: i for i, m in enumerate(json.load(open(mats)))}
+    OLD, OURS = old, {v[0][W.DIFFUSE][0] for v in NATIVE.values()}
     PICTURES, COLOURS, BEFORE = pictures, {}, [b for b in before.split(',') if b]
+
+
+def wanted(picture):
+    return BY.get(picture) in FROM or OLD and (picture in OURS or picture not in BY)
 
 
 def colour(name):
@@ -99,7 +113,7 @@ def one(f):
                 for (_, n), v in old.items():
                     share[ground_kind(n)] += v
                 kind, most = share.most_common(1)[0]
-                if BY.get(picture) not in FROM or kind is None or most < CLEAR * sum(old.values()):
+                if not wanted(picture) or r.sys[h + 0x39] or kind is None or most < CLEAR * sum(old.values()):
                     continue
                 if len(seen[s]) > 1:
                     done['shared material, left', '', 0] += most
@@ -109,13 +123,13 @@ def one(f):
                 if want is None:
                     done['no old picture, left', name, 0] += most
                     continue
-                records, mean = NATIVE[kind]
+                records = NATIVE[kind][0]
                 for k, (own, short) in records.items():
                     struct.pack_into('<Q', r.sys, rec[k] + 8, own)
                     struct.pack_into('<I', r.sys, rec[k] - 8, short)
                 at = r.sp(h + 8) + 8
                 q = list(struct.unpack_from('<60f', r.sys, at))
-                q[3], q[44:48], q[40:43] = .6, [.65, .85, 20.0, 20.0], tint(want, mean).tolist()
+                q[3], q[44:48], q[40:43] = .6, [.65, .85, 20.0, 20.0], tint(want, kind).tolist()
                 struct.pack_into('<60f', r.sys, at, *q)
                 slot = next((x for x in g.slots if x[0] == 28), None)
                 if slot and slot[3] == 38 and slot[2] == 4:
@@ -123,14 +137,14 @@ def one(f):
                     uv = np.frombuffer(r.gfx, '<i2', 2 * n, here).reshape(-1, 2) / 32767 * 4
                     uv = W.laid_out(D.positions(r.gfx, g.vb.data, n, pos) + place, t, uv, METRES)[0]
                     gfx[here:here + 4 * n] = np.clip(np.rint(uv / 4 * 32767), -32767, 32767).astype('<i2').tobytes()
-                done[kind, name, BY[picture]] += most
+                done[kind, name, BY.get(picture, 'ours' if picture in OURS else 'old')] += most
     return f, done, raw[:16] + bytes(r.sys) + bytes(gfx)
 
 
 def main(folder, matches, mats, vise, pictures, keep, *more):
-    args = folder, matches, mats, vise, pictures, next((m[7:] for m in more if m.startswith('before=')), '')
+    args = folder, matches, mats, vise, pictures, next((m[7:] for m in more if m.startswith('before=')), ''), 'old' in more
     start(*args)
-    files = sorted(f for f, g in FILES.items() if os.path.exists(f'{folder}/{f}') and any(BY.get(k) in FROM and any(ground_kind(n) for _, n in w) for _, rows in g for k, w, _ in rows))
+    files = sorted(f for f, g in FILES.items() if os.path.exists(f'{folder}/{f}') and any(wanted(k) and any(ground_kind(n) for _, n in w) for _, rows in g for k, w, _ in rows))
     total, changed = collections.Counter(), 0
     with ProcessPoolExecutor(5, initializer=start, initargs=args) as ex:
         for f, done, new in ex.map(one, files, chunksize=2):
