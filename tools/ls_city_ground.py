@@ -26,7 +26,7 @@ COMMON = {W.GRAIN: (0x59932052CC65CBEE, 0xB2307B84)}
 NATIVE = {'grass': ({W.DIFFUSE: (0x5F4F90797712B5D3, 0x2E216FF3), W.SHINE: (0x3E0C09BC3C53E997, 0x66044D9A), W.BUMP: (0x8789371C91F6BDE8, 0x184FB0DE), **COMMON}, (128, 116, 65)),
           'sand': ({W.DIFFUSE: (0x1DE9B2B6FDED084B, 0x9E4B4976), W.SHINE: (0xD68238F72B4F4AEF, 0xCF0D2115), W.BUMP: (0x859FD77D81EC1D56, 0x3450E71F), **COMMON}, (190, 162, 131))}
 METRES = 4.0
-GRASS = re.compile(r'hffur|grass(?!shale)|lawn(?!g)|turf(?!tile)')
+GRASS = re.compile(r'hffur|grass(?!shale)|lawn(?!ing)|turf(?!tile)')
 SAND = re.compile(r'beachhard|bchsand|im_ground_sand|sandmoss')
 CLEAR = .6                                      # a part counts when its old pictures of one kind hold this much of it
 
@@ -148,7 +148,7 @@ def main(folder, matches, mats, vise, pictures, keep, *more):
                 with open(path + '.tmp', 'wb') as o:
                     o.write(new)
                 os.replace(path + '.tmp', path)
-    for k, v in total.most_common(40):
+    for k, v in total.most_common():
         print(k, round(v), 'm2')
     print(len(files), 'files looked at,', changed, 'changed')
 
