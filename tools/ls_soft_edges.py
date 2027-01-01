@@ -15,8 +15,8 @@ from ls_ground_paint import FAMILY, S0
 SOFTNESS = 96 * 4                       # four settings, one per soil
 
 
-def spots(s, library):
-    """where the softness of each ground material stands; a library holds several models"""
+def spots(s, library, family=FAMILY, setting=16 + SOFTNESS):
+    """where one setting (the softness) of each material of a family (the ground) stands; a library holds several models"""
     def lead(o):
         v = struct.unpack_from('<Q', s, o)[0] if o is not None and 0 <= o <= len(s) - 8 else 0
         return v - S0 if S0 <= v < S0 + len(s) else None
@@ -30,8 +30,8 @@ def spots(s, library):
         table = lead(group + 0x10) if group is not None else None
         for k in range(struct.unpack_from('<H', s, group + 0x18)[0] if table is not None else 0):
             h = lead(table + 8 * k)
-            if h is not None and struct.unpack_from('<I', s, h)[0] == FAMILY and lead(h + 8) is not None:
-                out.add(lead(h + 8) + 16 + SOFTNESS)
+            if h is not None and struct.unpack_from('<I', s, h)[0] == family and lead(h + 8) is not None:
+                out.add(lead(h + 8) + setting)
     return sorted(out)
 
 
