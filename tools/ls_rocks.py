@@ -63,6 +63,15 @@ def tint(want, mean):
     return np.clip(t / max(t.max(), 1.0), .02, 1.0).tolist()
 
 
+LIGHT, AMONG = np.array([.21, .72, .07]), .30
+
+
+def lifted(want):
+    """a rock's old colour, lighter: the ground around it has the brightness of the new map, and among it dark old rock looks like black patches"""
+    want = np.asarray(want, float)
+    return want * max(1.0, (AMONG / max(want @ LIGHT, 1e-4)) ** .5)
+
+
 def wrong(kind, now, rocks):
     """does a part of this kind that shows the picture `now` need another one?"""
     return now not in [m['dif'][0] for m in rocks[kind]]
@@ -125,7 +134,7 @@ def one(f):
                 if uv is not None:
                     gfx[here:here + 4 * n] = np.clip(np.rint(uv / 4 * 32767), -32767, 32767).astype('<i2').tobytes()
                 changed[s] = name
-                want = linear(colour)
+                want = lifted(linear(colour))
                 new = pick(name, kind, want, ROCKS)
                 for k, w in ((DIFFUSE, 'dif'), (SHINE, 'spec'), (BUMP, 'bump'), (GRAIN, 'detail')):
                     struct.pack_into('<Q', r.sys, rec[k] + 8, new[w][0])
@@ -133,7 +142,7 @@ def one(f):
                 at = r.sp(h + 8) + 8
                 q = list(struct.unpack_from('<60f', r.sys, at))
                 q[3], q[44:48] = (SOIL_RELIEF, SOIL_GRAINS) if kind == 'soil' else (RELIEF, GRAINS)
-                q[40:43] = tint(want, new['mean'])
+                q[39], q[40:43] = 1.0, tint(want, new['mean'])      # 39: without it the tint does not show
                 struct.pack_into('<60f', r.sys, at, *q)
                 done[kind] += 1
                 done['m2'] += area

@@ -24,7 +24,7 @@ import ls_wall_kinds as W  # noqa: E402
 
 FROM = 153, 42                                  # the plaster and the soil; with "old" also pictures of the old map, and what this tool painted before
 COMMON = {W.GRAIN: (0x59932052CC65CBEE, 0xB2307B84)}
-NATIVE = {'grass': ({W.DIFFUSE: (0x5F4F90797712B5D3, 0x2E216FF3), W.SHINE: (0x3E0C09BC3C53E997, 0x66044D9A), W.BUMP: (0x8789371C91F6BDE8, 0x184FB0DE), **COMMON}, (128, 116, 65)),
+NATIVE = {'grass': ({W.DIFFUSE: (0x5F4F90797712B5D3, 0x2E216FF3), W.SHINE: (0x3E0C09BC3C53E997, 0x66044D9A), W.BUMP: (0x8789371C91F6BDE8, 0x184FB0DE), **COMMON}, (116, 119, 79)),      # as it looks in the game: greener than the mean of its picture (128, 116, 65)
           'scrub': ({W.DIFFUSE: (0x2677B523704E9EFA, 0x7F95A5BF), W.SHINE: (0xD68238F72B4F4AEF, 0xCF0D2115), W.BUMP: (0x0A5F23FF9E3D67E9, 0x981D0BAB), **COMMON}, (171, 158, 125)),
           'sand': ({W.DIFFUSE: (0x1DE9B2B6FDED084B, 0x9E4B4976), W.SHINE: (0xD68238F72B4F4AEF, 0xCF0D2115), W.BUMP: (0x859FD77D81EC1D56, 0x3450E71F), **COMMON}, (190, 162, 131))}
 METRES = 4.0
@@ -32,7 +32,7 @@ GRASS = re.compile(r'hffur|grass(?!shale)|lawn(?!ing)|turf(?!tile)')
 SAND = re.compile(r'beachhard|bchsand|im_ground_sand|sandmoss')
 SCRUB = re.compile(r'grass_?dirt|grassrock|grassarea|dirtgrass|bushgrass|wetlandsgrass')      # more earth than lawn
 STRIPED = re.compile(r'im_grass11(_lod)?$')     # mown fairways
-LIGHT = {'grass': (.030, .13), 'scrub': (.045, .16), 'sand': (.16, .55)}      # how bright such ground is by day (linear): the old lawns were nearly black or nearly white
+LIGHT = {'grass': (.085, .13), 'scrub': (.10, .16), 'sand': (.16, .55)}      # how bright such ground is by day (linear): the old lawns were nearly black or nearly white
 CLEAR = .6                                      # a part counts when its old pictures of one kind hold this much of it
 
 
@@ -44,7 +44,12 @@ def ground_kind(name):
 
 def tint(old, kind):
     """what the native picture is multiplied with to get the old colour at a brightness such ground has; it only darkens"""
-    c, (low, high) = W.linear(old), LIGHT[kind]
+    return shade(W.linear(old), kind)
+
+
+def shade(c, kind):
+    """the same for a linear colour"""
+    low, high = LIGHT[kind]
     c = c * np.clip(c @ [.21, .72, .07], low, high) / max(c @ [.21, .72, .07], 1e-4)
     return np.clip(c / np.maximum(W.linear(NATIVE[kind][1]), .003), .02, 1.0)
 
@@ -129,7 +134,7 @@ def one(f):
                     struct.pack_into('<I', r.sys, rec[k] - 8, short)
                 at = r.sp(h + 8) + 8
                 q = list(struct.unpack_from('<60f', r.sys, at))
-                q[3], q[44:48], q[40:43] = .6, [.65, .85, 20.0, 20.0], tint(want, kind).tolist()
+                q[3], q[44:48], q[39], q[40:43] = .6, [.65, .85, 20.0, 20.0], 1.0, tint(want, kind).tolist()
                 struct.pack_into('<60f', r.sys, at, *q)
                 slot = next((x for x in g.slots if x[0] == 28), None)
                 if slot and slot[3] == 38 and slot[2] == 4:

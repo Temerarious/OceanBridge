@@ -881,6 +881,7 @@ def look_of(number, kind, colour, consts):
     looks = {k: tuple(W.MATT if W.KINDS[kind][2] and w == 'spec' else m[w]) for k, w in ((W.DIFFUSE, 'dif'), (W.SHINE, 'spec'), (W.BUMP, 'bump'), (W.GRAIN, 'detail'))}
     stock = struct.unpack('<60f', bytes.fromhex(m['consts']))
     q[3], q[44:48] = stock[3], stock[44:48]
+    q[39] = 1.0                              # without it the tint does not show
     q[40:43] = np.clip(np.asarray(colour) / np.maximum(W.linear(m['mean']), .003), .02, 1.0).tolist()
     return looks, struct.pack('<60f', *q)
 

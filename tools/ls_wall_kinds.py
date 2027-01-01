@@ -222,6 +222,7 @@ def one(f):
                     struct.pack_into('<I', r.sys, rec[k] - 8, short)
                 stock = struct.unpack('<60f', bytes.fromhex(new['consts']))
                 q[3], q[44:48] = stock[3], stock[44:48]
+                q[39] = 1.0                  # without it the tint does not show
                 q[40:43] = np.clip(want / np.maximum(linear(new['mean']), .003), .02, 1.0).tolist()
                 struct.pack_into('<60f', r.sys, at, *q)
                 done[now, i] += 1
