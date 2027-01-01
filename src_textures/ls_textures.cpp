@@ -1,4 +1,4 @@
-// Shows the game a copy of one picture pack that also holds the Los Santos pictures. The game's own file stays as it is.
+// Shows the game a copy of one picture pack that also holds the LS pictures. The game's own file stays as it is.
 // This port (VIbe_runtime.dll) opens .ttpf packs with CreateFileW; that one call is led to the copy. No copy, or a copy made
 // from another version of the pack: the game's own pack is opened as always.
 #include <windows.h>

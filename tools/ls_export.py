@@ -1,4 +1,4 @@
-"""Lists every GTA V building model of Los Santos with its places, and exports each once as .glb (what is there already is kept).
+"""Lists every GTA V building model of LS with its places, and exports each once as .glb (what is there already is kept).
 
 usage: ls_export.py <openrage> <GTA V folder> <work folder> [districts, comma separated]
 Writes <work>/blocks_<district>.json: {block: [[model, archive path, [[x, y, z, qx, qy, qz, qw], ...]], ...]}"""

@@ -1,11 +1,11 @@
-"""Whole-Los-Santos GTA V Legacy -> GTA VI RAGE9 Add-On Map Converter & 2048x2048 Atlas Baker.
+"""Whole-LS GTA V Legacy -> GTA VI RAGE9 Add-On Map Converter & 2048x2048 Atlas Baker.
 
-Converts all 12 Los Santos districts across x64j..x64m.rpf into:
+Converts all 12 LS districts across x64j..x64m.rpf into:
   1. Native GTA VI .zdr drawables (mods/stream/addon/ls/*.zdr) using a single packed
-     los_santos_all.ztyp (consumes ONLY 1 .ztyp pool slot out of 1,176 free!).
+     ls_all.ztyp (consumes ONLY 1 .ztyp pool slot out of 1,176 free!).
   2. One sharpened 2048x2048 BC1_UNORM_SRGB .dgtex texture atlas per district
      (mods/textures/ls_<district>_atlas.dgtex + shared gtav_white_tint.dgtex) bound to shader 0.
-  3. Zero-rotation translated placement manifest (addons/los_santos_all.json) anchored at
+  3. Zero-rotation translated placement manifest (addons/ls_all.json) anchored at
      (+10520, -1320, 0) so Vespucci Coastal Boulevard ties directly into the Ocean Bridge terminus
      while preserving 100% North/South/East/West directional integrity.
 """
@@ -22,8 +22,8 @@ import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageFilter
 
-# All 12 Los Santos districts (West Coast -> Downtown -> Hollywood -> South Central -> Port/Industrial)
-LOS_SANTOS_DISTRICTS = [
+# All 12 LS districts (West Coast -> Downtown -> Hollywood -> South Central -> Port/Industrial)
+LS_DISTRICTS = [
     ('venice',     'x64m.rpf/levels/gta5/_cityw/venice_01',     'venice_metadata.rpf'),
     ('santamon',   'x64m.rpf/levels/gta5/_cityw/santamon_01',   'santamon_metadata.rpf'),
     ('sanpedro',   'x64m.rpf/levels/gta5/_cityw/sanpedro_01',   'sanpedro_metadata.rpf'),
@@ -303,7 +303,7 @@ def main():
     all_placements = []
     seen_names = set()
 
-    for d_name, d_root, meta_rpf in LOS_SANTOS_DISTRICTS:
+    for d_name, d_root, meta_rpf in LS_DISTRICTS:
         print(f'\n=== District: {d_name} ({d_root}) ===')
         rc, ls_root, _ = run_cmd([a.openrage, '--game', a.gtav, 'ls', d_root])
         if rc != 0:
@@ -463,20 +463,20 @@ def main():
             ok_cnt += 1
         print(f'  [done] {d_name}: {ok_cnt} blocks converted (running total={len(all_models)} models, {len(all_placements)} placements)')
 
-    # 2. Pack ALL Los Santos archetypes into ONE single .ztyp (uses ONLY 1 pool slot!)
+    # 2. Pack ALL LS archetypes into ONE single .ztyp (uses ONLY 1 pool slot!)
     if all_models:
         packed_sys = make_multi_ztyp(map_types, donor_typ, 'prop_am_camera_action_01a', all_models)
         ztyp_bytes = map_types.resource(packed_sys, typ_sys_flags, typ_gfx_flags)
-        ztyp_path = os.path.join(out_ls_dir, 'los_santos_all.ztyp')
+        ztyp_path = os.path.join(out_ls_dir, 'ls_all.ztyp')
         with open(ztyp_path, 'wb') as f:
             f.write(ztyp_bytes)
-        print(f'\n[ztyp] Packed {len(all_models)} Los Santos archetypes into 1 file: {ztyp_path} ({len(ztyp_bytes)//1024} KB)')
+        print(f'\n[ztyp] Packed {len(all_models)} LS archetypes into 1 file: {ztyp_path} ({len(ztyp_bytes)//1024} KB)')
 
-    # 3. Write unified Los Santos add-on placement manifest
+    # 3. Write unified LS add-on placement manifest
     os.makedirs(os.path.dirname(a.out_json), exist_ok=True)
     with open(a.out_json, 'w', encoding='ascii') as f:
         json.dump({'format': 'gta6-ocean-bridge-addon-v1', 'props': all_placements}, f, indent=2)
-    print(f'=== ALL LOS SANTOS COMPLETE: {len(all_models)} .zdr models, {len(all_placements)} placements -> {a.out_json} ===')
+    print(f'=== ALL LS COMPLETE: {len(all_models)} .zdr models, {len(all_placements)} placements -> {a.out_json} ===')
 
 
 if __name__ == '__main__':

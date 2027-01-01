@@ -1,4 +1,4 @@
-// room.inl: taken from AtlasVI's editor (source/plugin/room.inl, GPL-3) for the Los Santos add-on, 2026-12-28. Changed: it stands in the loader, so that maps without the editor get the room too;
+// room.inl: taken from AtlasVI's editor (source/plugin/room.inl, GPL-3) for the LS add-on, 2026-12-28. Changed: it stands in the loader, so that maps without the editor get the room too;
 // the helpers below are the loader's, and room_report() in place of room_tick() only looks how full the stores are.
 #pragma warning(push)
 #pragma warning(disable : 4702)

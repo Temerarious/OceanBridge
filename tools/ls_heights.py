@@ -1,4 +1,4 @@
-"""Los Santos ground: GTA V collision layers -> one height and four paints per metre.
+"""LS ground: GTA V collision layers -> one height and four paints per metre.
 
 The land keeps its own heights and its own sea level (0, the same as Leonida's); the bridge comes down to it, never the other way round.
 

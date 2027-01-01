@@ -1,5 +1,5 @@
 """(tiles.py for the whole island: heights from rest/land_all.npz, buildings of the city and of the countryside)
-Los Santos and its bridge on the game's pause map and minimap: tiles.py <out> [whole]
+LS and its bridge on the game's pause map and minimap: tiles.py <out> [whole]
 Draws only the land that stands in the game so far; with "whole" all of GTA V's land, for when the rest is in.
 Runs in <scratch>/mm; <out>/new goes to mods/stream/addon/lsmap, <out>/replace to mods/stream/lsmap."""
 import sys,os,glob,math,json,pickle,re,collections,time

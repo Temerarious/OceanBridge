@@ -1,7 +1,7 @@
-"""The road bridge between Leonida (Draper Island freeway) and Los Santos: an own design, built as solid pieces.
+"""The road bridge between Leonida (Draper Island freeway) and LS: an own design, built as solid pieces.
 
 usage: ls_bridge.py plan|build <scratch folder>      plan: route, heights and clearances only
-Two ribbons (out: to Los Santos, back: to Leonida) run side by side over the sea and part near Draper into an exit and a flyover."""
+Two ribbons (out: to LS, back: to Leonida) run side by side over the sea and part near Draper into an exit and a flyover."""
 import json
 import os
 import sys
@@ -160,7 +160,7 @@ def radius(p, k=8):
 
 
 def ground(SP):
-    """height of whatever stands there now: the Draper survey, the Los Santos land and GTA V's hills to come"""
+    """height of whatever stands there now: the Draper survey, the LS land and GTA V's hills to come"""
     a = np.array([[float(v) for v in l.split()[:3]] for l in open(SP + '/mv2/grid.txt') if l[0] == '-'])
     D = {}
     for x, y, z in a:
@@ -577,7 +577,7 @@ def shape(SP):
     at = ground(SP)
     join_o, join_b, meet = O.s[r['join_out']], B.s[r['join_back']], B.s[r['meet_back']]
     fork = O.s[r['fork_out']]
-    q = np.load(SP + '/zm/lsend.npy')                           # Los Santos' own road at the junction
+    q = np.load(SP + '/zm/lsend.npy')                           # LS' own road at the junction
     n = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
     road = q[(np.abs(n[:, 2]) > .8 * np.linalg.norm(n, axis=1)) & (q[..., 2].min(1) > 29)]
 
@@ -621,11 +621,11 @@ def shape(SP):
     oe, ce = O.s[-1], C.s[-1]
     top = C.s[r['mid'][:, 2].argmax()]
     t0, t1 = 960 - SPAN / 2, 960 + SPAN / 2                     # the two towers, along the middle line
-    change = t1 + 200                                           # behind the big span the road wears Los Santos' darker surface
+    change = t1 + 200                                           # behind the big span the road wears LS' darker surface
     O.test, O.off = True, aside
     ribbon(M, O, 0, oe, lambda s: s > fork, (96, oe - 30), lambda s: s >= change + join_o)
     N = Mesh()
-    # the way back counts from Los Santos: its dark part comes first
+    # the way back counts from LS: its dark part comes first
     lim = C.at(change, 0)
     g = C.at(change + 1, 0) - lim
     ribbon(N, B, 0, B.s[-1], lambda s: s < meet, (30, meet), lambda s: ((B.at(s, 0, 0) - lim) @ g > 0) & (B.at(s, 0, 0)[:, 0] < -8000))

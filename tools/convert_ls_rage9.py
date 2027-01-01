@@ -2,7 +2,7 @@
 
   python convert_ls_rage9.py --only vb_01,vb_02            a pilot: these archives only
   python convert_ls_rage9.py                               all twelve districts
-Output goes to --out (stream/, textures/, los_santos_all.json), never straight into the game folder.
+Output goes to --out (stream/, textures/, ls_all.json), never straight into the game folder.
 """
 import argparse
 import concurrent.futures as cf
@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import convert_los_santos as old  # noqa: E402  (district list, hashes, rotation)
+import convert_ls as old  # noqa: E402  (district list, hashes, rotation)
 import ls_rage9 as L  # noqa: E402
 
 FLAT_BUMP = (0x984614F3CA6C6FD5, 0x46D71847)   # the game's own 4x4 flat normal map
@@ -28,7 +28,7 @@ NO_DETAIL = (0x59932052CC65CBEE, 0xB2307B84)
 SKIP = ('shadow', 'slod', 'lod', 'cable', 'fizz', 'occl', '_water', 'emissive')
 SIZES = (64, 128, 256, 512, 1024)
 W = {}
-DISTRICTS = old.LOS_SANTOS_DISTRICTS + [('downtown', 'x64i.rpf/levels/gta5/_citye/downtown_01', 'downtown_metadata.rpf')]
+DISTRICTS = old.LS_DISTRICTS + [('downtown', 'x64i.rpf/levels/gta5/_citye/downtown_01', 'downtown_metadata.rpf')]
 
 
 def sh(cmd):
@@ -384,9 +384,9 @@ def main():
                                       rx=round(rx, 3), ry=round(ry, 3), rz=round(rz, 3)))
     if len({x[0] for x in models}) != len(models):
         raise SystemExit('two models share a name')
-    with open(os.path.join(a.out, 'stream', 'addon', 'ls6', 'los_santos_ls6.ztyp'), 'wb') as f:
+    with open(os.path.join(a.out, 'stream', 'addon', 'ls6', 'ls6.ztyp'), 'wb') as f:
         f.write(archetypes(map_types, open(a.donor_typ, 'rb').read(), 'prop_am_camera_action_01a', models, 900.0))
-    with open(os.path.join(a.out, 'los_santos_all.json'), 'w', encoding='ascii') as f:
+    with open(os.path.join(a.out, 'ls_all.json'), 'w', encoding='ascii') as f:
         json.dump({'format': 'gta6-ocean-bridge-addon-v1', 'props': props}, f, indent=1)
     with open(os.path.join(a.out, 'notes.txt'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(notes))

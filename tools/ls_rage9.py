@@ -1,6 +1,6 @@
 """GTA V drawable (.glb from OpenRAGE) -> GTA VI .zdr with one real, tiling texture per material.
 
-Replaces the 4x4 district atlas of convert_los_santos.py. The donors are stock GTA VI building
+Replaces the 4x4 district atlas of convert_ls.py. The donors are stock GTA VI building
 shells: every GTA V material goes into its own geometry + shader slot of the standard building
 shader, so brick and asphalt tile natively.
 """

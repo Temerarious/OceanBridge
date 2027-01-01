@@ -1,4 +1,4 @@
-// Los Santos on the pause map and the minimap: asks the game for more rows of map squares than its own 13 north (map_grid.hpp).
+// LS on the pause map and the minimap: asks the game for more rows of map squares than its own 13 north (map_grid.hpp).
 // Beside it lies ls_map.ini with one line, rows_north=16. Without that line it does nothing.
 #include "vise.hpp"
 #include "map_grid.hpp"
@@ -23,7 +23,7 @@ static void say(const char* fmt, ...) {
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     if (!host || !info) return VISE_ERR_INVALID_ARG;
     if (host->abi_major != VISE_ABI_MAJOR || host->abi_minor < 6) return VISE_ERR_ABI_MISMATCH;
-    const vise_status_t st = vise::fill_info(info, "ls-map", "0.1.0", "Los Santos map squares");
+    const vise_status_t st = vise::fill_info(info, "ls-map", "0.1.0", "LS map squares");
     if (st != VISE_OK) return st;
     if (info->abi_minor > host->abi_minor) info->abi_minor = host->abi_minor;
     g_host = host;

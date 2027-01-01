@@ -1,4 +1,4 @@
-"""The mean colour of every GTA V picture that Los Santos models use from a shared dictionary -> <work>/colours.json {name: [r, g, b, share that is not see-through]}
+"""The mean colour of every GTA V picture that LS models use from a shared dictionary -> <work>/colours.json {name: [r, g, b, share that is not see-through]}
 
 usage: ls_colours.py <openrage> <GTA V folder> <work folder>"""
 import concurrent.futures as cf

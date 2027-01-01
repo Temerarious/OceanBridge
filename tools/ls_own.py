@@ -1,4 +1,4 @@
-"""Los Santos' own pictures for GTA VI: step 1 collects and packs them, step 2 writes the pack and the table of materials.
+"""LS' own pictures for GTA VI: step 1 collects and packs them, step 2 writes the pack and the table of materials.
 
 ls_own.py collect <work> <match.json> <folder> <VISE scripts> <stock pack>     (from the reader's own GTA V export)
 ls_own.py table <folder> <stock pack> <VISE scripts> <out pack> <leonida materials.json> <match in> <match out> [<match in> <match out> ...]"""

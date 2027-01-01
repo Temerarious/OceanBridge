@@ -1,4 +1,4 @@
-"""Everything that stands on the Los Santos land, merged into solid pieces for GTA VI.
+"""Everything that stands on the LS land, merged into solid pieces for GTA VI.
 
 usage: ls_buildings.py --work <ls_export folder> --land land.npz --tris <folder with tris_*.npz> --stock <stock.json + stock/> --donor-dir .. --donor-typ ..
                        --vise-scripts .. --atlas <AtlasVI builder> --mould .. --out .. --tmp .. [--box x0 y0 x1 y1 (world)]
@@ -21,7 +21,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-OFFSET = np.array([-10850.0, 9090.0, 0.0])         # where Los Santos lies in Leonida
+OFFSET = np.array([-10850.0, 9090.0, 0.0])         # where LS lies in Leonida
 CELL, MOST, SOLID_MOST, BYTES = 254, 20000, 40000, 1.0e6
 FAR_OWN = 1.0                                       # with GTA V's own pictures: every face over 1 m2
 FAR_MOST, FAR_AREA = 24000, 6.0                    # the skyline: the biggest faces of 512 m, drawn from far away
